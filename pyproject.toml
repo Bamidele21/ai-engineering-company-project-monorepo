@@ -1,0 +1,24 @@
+[project]
+name = "nexova-sales-forecasting"
+version = "0.1.0"
+description = "Nexova monthly consolidated revenue forecasting (Random Forest regression)"
+requires-python = ">=3.11"
+dependencies = [
+    "joblib>=1.6.0",
+    "matplotlib>=3.11.2",
+    "numpy>=2.4.6",
+    "pandas>=3.1.2",
+    "scikit-learn>=1.9.1",
+    "scipy>=1.17.1",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests/pipelines"]
+python_files = ["test_sales_*.py"]
+addopts = "-ra"
+filterwarnings = ["ignore::DeprecationWarning"]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]

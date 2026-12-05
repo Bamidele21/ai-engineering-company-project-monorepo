@@ -59,3 +59,26 @@ python scripts/seed_incidents.py path/to.csv
 - **Expected totals:** 96 valid rows → `open 27`, `resolved 56`,
   `discarded 13`; `technical_failure 49`, `process_error 35`,
   `client_complaint 12`.
+
+## `train_sales_forecast.py`
+
+Trains and evaluates the Nexova monthly consolidated-revenue forecaster
+(Random Forest regression). It validates `data/raw/nexova_sales.csv`, splits the
+first 8 years (2016–2023) from the final 2 (2024–2025), runs expanding-window
+24-month backtests, selects a configuration, then produces a recursive
+fixed-origin forecast for the test window.
+
+```bash
+uv sync
+uv run python scripts/train_sales_forecast.py \
+  --data data/raw/nexova_sales.csv \
+  --output artifacts/sales-forecasting
+```
+
+- **Arguments:** `--data`, `--output`, `--horizon` (default 24), `--no-plot`.
+- **Outputs:** `metrics.json`, `predictions.csv`, `forecast_vs_actual.png`, and
+  `model.joblib` under the output directory (git-ignored; curated evidence is in
+  `docs/sales-forecasting/evidence/`).
+- **Tests:** `uv run pytest tests/pipelines/test_sales_*.py -q`.
+- **Details:** see `data/pipelines/sales_forecasting/README.md` and
+  `docs/sales-forecasting/evaluation.md`.
