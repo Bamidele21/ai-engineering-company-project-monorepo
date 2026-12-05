@@ -11,6 +11,10 @@ coverage/
 .venv/
 prefect-data/
 
+# Sales-forecasting run artifacts (regenerable; curated evidence lives in docs/)
+artifacts/
+*.joblib
+
 # Staged uploads for the async task queue (Celery worker staging area)
 backrooms/services/APIs/uploads/
 

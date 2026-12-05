@@ -1,5 +1,59 @@
 # Progress
 
+# Nexova sales regression — Random Forest pipeline implemented (2026-12-05)
+
+Scope changed:
+1. Root `pyproject.toml` + `uv.lock` (new `uv` project) — pandas, numpy, scikit-learn, matplotlib, joblib, scipy; dev pytest; `testpaths=tests/pipelines`.
+2. `data/pipelines/sales_forecasting/` (new) — `__init__.py`, `prepare.py`, `features.py`, `train.py`, `evaluate.py`, `visualize.py`, `__main__.py`, `README.md`.
+3. `scripts/train_sales_forecast.py` (new) — required entry point delegating to the package.
+4. `tests/pipelines/test_sales_preparation.py`, `test_sales_features.py`, `test_sales_training.py`, `test_sales_evaluation.py`, `_sales_helpers.py` (new).
+5. `docs/sales-forecasting/evaluation.md` + `evidence/{metrics.json,predictions.csv,forecast_vs_actual.png}` (new).
+6. `scripts/README.md` (train section) and `.gitignore` (`artifacts/`, `*.joblib`) updated; this entry.
+
+What changed:
+1. Strict loader/validator enforces the exact five-column schema, first-of-month contiguous history, consolidated-only selection, strictly positive finite revenue, integral non-negative contract counts and non-negative values; reports checksum and excluded component rows.
+2. Causal features: calendar (month, quarter, elapsed, sin/cos), revenue lags 1/3/12 and shifted rolling means 3/12; 96 raw training months → 84 usable after 12-month warm-up. Contract columns are excluded as not known in advance.
+3. Selection uses two expanding-window 24-month backtests inside 2016–2023 (2016–2019→2020–2021; 2016–2021→2022–2023) over a small Random Forest grid plus a `trend + RF residual` candidate; seasonal-naïve and trend+seasonality baselines are scored for comparison. The final config is frozen before test scoring.
+4. Fixed-origin recursive 24-month forecast appends predictions (never actual 2024–2025 revenue) to history; 90% band from pooled backtest residual quantiles, lower-clipped at zero.
+5. Metrics: MSE/RMSE/MAE/R², signed bias, squared-mean-normalised MSE, RMSE % of mean revenue, revenue PSI (training-frozen bins), normalised Gini, D'Agostino K² on residuals, per-year results, test baseline comparison. Business-line mix PSI is exported as unavailable with an explicit reason.
+6. `scripts/train_sales_forecast.py` runs the full load/validate/split/backtest/fit/forecast/score/export flow and writes `metrics.json`, `predictions.csv`, `forecast_vs_actual.png`, `model.joblib`.
+
+Validation performed:
+1. `uv run pytest tests/pipelines/test_sales_*.py -q` → 66 passed (happy/edge/failure + leakage: altered test targets/future contract columns leave predictions, selection and interval unchanged).
+2. `uv run python scripts/train_sales_forecast.py --data data/raw/nexova_sales.csv --output artifacts/sales-forecasting` → exit 0; selected `trend_plus_rf_residual`; test MSE 933,864,741.60 USD², RMSE 30,559.20 USD, R² 0.8748, RMSE 3.19% of mean monthly revenue; Gini 0.8743; K² 4.271 (p=0.118); 90% band coverage 91.7% (mean width $102,618).
+3. Reproducibility: two consecutive runs produced byte-identical `predictions.csv` (SHA-256 `556dd3d0…35abe8`).
+4. Baseline honesty captured: validation mean RMSE trend+seasonality 31,080 vs selected 34,282 (baseline slightly better in validation); final test RMSE selected 30,559 vs trend 34,946 and seasonal-naïve 70,097.
+5. `data/raw/nexova_sales.csv` real contract: 120 consolidated months, 96/24 split, checksum `e3af1565…94440a`.
+
+Remaining risks / notes:
+1. K2 is interpreted as D'Agostino's K-squared residual-normality statistic (the only standard reading); it is not prediction accuracy and remains subject to reviewer confirmation.
+2. Revenue PSI (5.879) conflates positive growth with drift under training-frozen bins; it must not be read as a business-line-mix signal. Mix PSI is unobservable from consolidated-only data.
+3. Small sample (84 usable train / 24 test months) and tree trend-extrapolation risk; the residual-trend wrapper mitigates but does not eliminate it.
+4. Raw `data/raw/nexova_sales.csv` and `regression-model-briefing.md` remain untracked developer-supplied inputs; `artifacts/` and `*.joblib` are git-ignored.
+5. No protected path was modified and no git branch/commit/push was performed. Pre-existing memory-bank staleness (projectbrief/techContext) was reported earlier and is unchanged.
+
+# Nexova sales regression — implementation plan (2026-12-05)
+
+Scope changed:
+1. `regression-plan.md` (new, repository root) — implementation plan based on the assignment screenshots, populated `regression-model-briefing.md`, current Nexova context, and supplied sales CSV.
+
+What changed:
+1. Planned the required `scripts/train_sales_forecast.py` entry point, reusable pipeline modules, root `uv` environment, Random Forest selection, temporal backtests, and the exact 2016–2023 / 2024–2025 split (96/24 raw monthly observations).
+2. Incorporated strictly positive consolidated revenue, first-of-month/continuity checks, causal lag/rolling/calendar features, the briefing's 1%/7% growth and August/January–February seasonality, recursive fixed-origin forecasting, and leakage tests.
+3. Specified metrics, baseline comparisons, empirical variability bands, artifact outputs, staged delivery, and requirement traceability. Added dimensionally valid normalised MSE/RMSE percentage formulas and distinguished revenue PSI from unavailable underlying business-line-mix PSI.
+
+Validation performed:
+1. Reviewed all six briefing sections and both screenshots' implementation checklists against the plan; checked actual CSV columns/date range and existing Python project layout.
+2. Reviewed `scripts/README.md` and scoped context for the required training-script placement.
+3. `git diff --no-index --check -- NUL "regression-plan.md"` passed (only the repository LF-to-CRLF notice); checked that obsolete empty-briefing statements were removed.
+4. Documentation-only exemption under `.agents/rules/test-coverage.md` exception #1: no functional behaviour changed, so application tests were not run.
+
+Remaining risks / notes:
+1. The briefing is now populated and incorporated, but still does not define K2 Score. Its formula must be confirmed before implementation sign-off; R² is not an automatic substitute.
+2. The supplied CSV cannot reveal monthly service-line mix. The plan reports this limitation explicitly rather than fabricating a breakdown from the approximate 45/35/20 business shares.
+3. Confirm the percentage-metric interpretation and fixed-origin horizon; model training, all runtime checks, and performance results remain future work.
+4. No protected path was modified. The user's raw CSV and briefing were read only; no branch, commit, or push was performed. Existing memory-bank staleness was reported.
+
 # LangGraph support agent — Sprint 2 stretch: inventory lookup (2026-12-05)
 
 Scope changed:
