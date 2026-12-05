@@ -159,6 +159,20 @@ services:
     networks:
       - nexova-net
 
+  # Vector store for the Milestone 7 RAG knowledge base. Host-run scripts and
+  # the Inventory API default to http://localhost:6333; containers use
+  # http://qdrant:6333. Data survives restarts via the named volume.
+  qdrant:
+    # Pinned to match the qdrant-client major/minor line used by the RAG code.
+    image: qdrant/qdrant:v1.20.0
+    ports:
+      - "6333:6333" # REST API
+      - "6334:6334" # gRPC
+    volumes:
+      - qdrant-data:/qdrant/storage
+    networks:
+      - nexova-net
+
   celery-worker:
     build:
       context: .
@@ -224,3 +238,4 @@ volumes:
   prefect-data:
   prefect-results:
   redis-data:
+  qdrant-data:

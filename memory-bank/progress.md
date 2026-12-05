@@ -1,5 +1,34 @@
 # Progress
 
+# RAG knowledge base — Phase 1: corpus, chunking, embeddings, Qdrant indexing (2026-12-04)
+
+Scope changed:
+1. `data/process/rag.py` (new) — corpus loading, semantic Markdown chunking, `embed()`, and idempotent Qdrant `setup()`.
+2. `tests/pipelines/test_rag.py` (new) — 16 unit tests (chunking, embed, setup) with in-memory Qdrant and embeddings fakes; no network/API key required.
+3. `data/pipelines/pyproject.toml`, `data/pipelines/uv.lock` — added RAG dependencies via `uv add`: `qdrant-client>=1.20.0`, `openai>=3.63.0`.
+4. `docker-compose.yml` — new `qdrant` service (`qdrant/qdrant:v1.20.0`, ports 6333/6334, named volume `qdrant-data`).
+5. `.env.example` — documented `QDRANT_URL`, `QDRANT_API_KEY`, `RAG_COLLECTION=nexova_knowledge`, `RAG_MIN_SCORE`, and the four `4GEEKS_*` model/credential vars.
+
+What changed:
+1. `load_documents()` reads the four files under `docs/company-knowledge-base/`, keyed by the BRIEFING `source_document` slug; missing or empty sources raise `FileNotFoundError`.
+2. Semantic chunking groups blank-line blocks, attaches a `Label:` block to its following list, and splits only substantial standalone list items. Each chunk is prefixed with the document title/section so it stands alone. 15 chunks total: service-lines 4, pricing-model 3, hiring-process-sla 4, objection-handling 4 (every document meets the ≥3 rule).
+3. `embed()` uses only `4GEEKS_EMBEDDING_MODEL` through the OpenAI SDK against the LiteLLM gateway (`4GEEKS_BASE_URL` + `/v1`); `4GEEKS_LLM` is reserved for the Phase 2 generation step.
+4. `setup()` measures the vector size from the first real embedding, creates collection `nexova_knowledge` (cosine distance) if absent, and upserts chunks with deterministic `uuid5` point ids — re-running overwrites rather than duplicating. `recreate=True` drops/recreates the collection. Upserts are batched.
+5. `QDRANT_URL` also accepts an embedded filesystem path or `":memory:"` for offline verification when Docker is unavailable.
+
+Validation performed:
+1. `data/pipelines/.venv/Scripts/python.exe -m pytest tests/pipelines/test_rag.py -q` → 16 passed.
+2. Live Qdrant smoke test (server v1.20.0, synthetic embeddings to isolate infra): `setup(recreate=True)` created the collection and indexed 15 points with intact payloads; an idempotent re-run stayed at 15 points; the smoke collection was then deleted.
+3. `docker compose config -q` passed; the `qdrant` container is healthy on 6333/6334.
+4. Real 4Geeks embeddings ran end-to-end after the developer supplied a fresh key: 1024-dim float vectors from `pplx-embed-v1-0.6b`; `python -m data.process.rag --recreate` built `nexova_knowledge` with 15 points at cosine distance, and a scroll confirmed intact payloads.
+5. Idempotency on live Qdrant: re-running `setup()` without `--recreate` reported `created: false` and the point count stayed at 15.
+
+Remaining risks / notes:
+1. RESOLVED — the expired key was replaced by the developer in-session; live embeddings and indexing now work (1024 dimensions).
+2. `.env` was not modified by the agent (the developer supplied the key). New Qdrant/RAG/4Geeks vars are documented in `.env.example`; the existing key names (`4GEEKS_API_KEY`, `4GEEKS_BASE_URL`, `4GEEKS_EMBEDDING_MODEL`, `4GEEKS_LLM`) are what the code reads.
+3. `setup()` reads the vector dimension from the first embedding response (1024 for this model) rather than hardcoding it, so swapping the 4Geeks embedding model does not require code changes.
+4. Qdrant image is pinned to v1.20.0 to match `qdrant-client` 1.20.0 and avoid a major/minor skew warning.
+
 # Async task queue — DEV-55 Celery + Redis milestone (2026-11-18)
 
 Scope changed:
