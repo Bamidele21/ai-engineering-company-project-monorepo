@@ -1,0 +1,186 @@
+"""Graph construction, explicit contracts, and startup compilation.
+
+The graph is compiled before any execution. ``build_graph`` also validates its
+own topology contract because LangGraph does not runtime-type-check
+``TypedDict`` state or verify every declared destination for us.
+"""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from functools import lru_cache, wraps
+from typing import Any, Callable, Iterable, Mapping
+
+from langgraph.graph import END, START, StateGraph
+
+from . import nodes
+from .checkpoints import get_checkpointer
+from .state import AgentState, validate_state_update
+
+GRAPH_NAME = "nexova_support_agent"
+
+NODE_NAMES: tuple[str, ...] = (
+    "receive_question",
+    "retrieve_context",
+    "generate_answer",
+    "invalid_input",
+    "no_information",
+    "safe_error",
+)
+
+STATIC_EDGES: dict[str, tuple[str, ...]] = {
+    START: ("receive_question",),
+    "invalid_input": (END,),
+    "no_information": (END,),
+    "safe_error": (END,),
+}
+
+CONDITIONAL_TARGETS: dict[str, dict[str, str]] = {
+    "receive_question": {
+        "invalid_input": "invalid_input",
+        "retrieve_context": "retrieve_context",
+    },
+    "retrieve_context": {
+        "safe_error": "safe_error",
+        "generate_answer": "generate_answer",
+        "no_information": "no_information",
+    },
+    "generate_answer": {
+        "safe_error": "safe_error",
+        "end": END,
+    },
+}
+
+
+class GraphContractError(ValueError):
+    """Raised when the declared graph topology is malformed."""
+
+
+def validate_topology(
+    node_names: Iterable[str],
+    conditional_targets: Mapping[str, Mapping[str, str]],
+    static_edges: Mapping[str, Iterable[str]] | None = None,
+) -> None:
+    """Reject unknown destinations and unreachable nodes before compiling."""
+
+    known = set(node_names)
+    for source, targets in conditional_targets.items():
+        if source not in known:
+            raise GraphContractError(
+                f"conditional edge source is not a node: {source}"
+            )
+        for key, target in targets.items():
+            if target != END and target not in known:
+                raise GraphContractError(
+                    f"edge {source}.{key} points at unknown node: {target}"
+                )
+
+    if static_edges is None:
+        return
+
+    adjacency: dict[str, set[str]] = defaultdict(set)
+    for source, targets in static_edges.items():
+        adjacency[source].update(targets)
+    for source, targets in conditional_targets.items():
+        adjacency[source].update(targets.values())
+
+    reached: set[str] = set()
+    stack = [START]
+    while stack:
+        current = stack.pop()
+        if current in reached:
+            continue
+        reached.add(current)
+        for neighbour in adjacency.get(current, ()):
+            if neighbour != END and neighbour not in reached:
+                stack.append(neighbour)
+
+    unreachable = known - reached
+    if unreachable:
+        raise GraphContractError(
+            "unreachable node(s): " + ", ".join(sorted(unreachable))
+        )
+
+
+def checked_node(
+    node_name: str, fn: Callable[[dict[str, Any]], dict[str, Any]]
+) -> Callable[[dict[str, Any]], dict[str, Any]]:
+    """Wrap a node so an out-of-schema state update fails clearly."""
+
+    @wraps(fn)
+    def wrapper(state: dict[str, Any]) -> dict[str, Any]:
+        update = fn(state)
+        validate_state_update(node_name, update)
+        return update
+
+    return wrapper
+
+
+def build_graph(
+    *,
+    checkpointer: Any | None = None,
+    interrupt_before: list[str] | None = None,
+) -> Any:
+    """Build, validate, and compile the agent graph."""
+
+    validate_topology(NODE_NAMES, CONDITIONAL_TARGETS, STATIC_EDGES)
+
+    builder = StateGraph(AgentState)
+    builder.add_node(
+        "receive_question",
+        checked_node("receive_question", nodes.receive_question),
+    )
+    builder.add_node(
+        "retrieve_context",
+        checked_node("retrieve_context", nodes.retrieve_context),
+    )
+    builder.add_node(
+        "generate_answer",
+        checked_node("generate_answer", nodes.generate_answer),
+    )
+    builder.add_node(
+        "invalid_input", checked_node("invalid_input", nodes.invalid_input)
+    )
+    builder.add_node(
+        "no_information", checked_node("no_information", nodes.no_information)
+    )
+    builder.add_node("safe_error", checked_node("safe_error", nodes.safe_error))
+
+    builder.add_edge(START, "receive_question")
+    builder.add_conditional_edges(
+        "receive_question",
+        nodes.route_after_receive,
+        CONDITIONAL_TARGETS["receive_question"],
+    )
+    builder.add_conditional_edges(
+        "retrieve_context",
+        nodes.route_after_retrieve,
+        CONDITIONAL_TARGETS["retrieve_context"],
+    )
+    builder.add_conditional_edges(
+        "generate_answer",
+        nodes.route_after_generate,
+        CONDITIONAL_TARGETS["generate_answer"],
+    )
+    builder.add_edge("invalid_input", END)
+    builder.add_edge("no_information", END)
+    builder.add_edge("safe_error", END)
+
+    return builder.compile(
+        checkpointer=checkpointer,
+        interrupt_before=interrupt_before,
+        name=GRAPH_NAME,
+    )
+
+
+@lru_cache(maxsize=1)
+def get_compiled_graph() -> Any:
+    """Compile the production graph once during application startup."""
+
+    return build_graph(checkpointer=get_checkpointer())
+
+
+def reset_compiled_graph() -> None:
+    """Clear the startup graph cache (used by tests and after config changes)."""
+
+    get_compiled_graph.cache_clear()

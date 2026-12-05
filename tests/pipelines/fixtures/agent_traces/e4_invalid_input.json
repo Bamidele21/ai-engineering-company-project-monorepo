@@ -1,0 +1,36 @@
+{
+  "trace_version": 1,
+  "run_id": "9fd82668-f694-41fc-b3d3-667ffd5836cf",
+  "thread_id": "9fd82668-f694-41fc-b3d3-667ffd5836cf",
+  "question": "   ",
+  "started_at": "2026-12-05T07:35:13.217083+00:00",
+  "finished_at": "2026-12-05T07:35:13.222611+00:00",
+  "outcome": "invalid_input",
+  "answer": "Please ask a non-empty question about Nexova's policies, pricing, or services.",
+  "error": "question must not be blank",
+  "failed_node": "receive_question",
+  "events": [
+    {
+      "seq": 0,
+      "node": "receive_question",
+      "at": "2026-12-05T07:35:13.220291+00:00",
+      "question": "",
+      "outcome": "invalid_input",
+      "error": "question must not be blank",
+      "failed_node": "receive_question"
+    },
+    {
+      "seq": 1,
+      "node": "invalid_input",
+      "at": "2026-12-05T07:35:13.221918+00:00",
+      "outcome": "invalid_input",
+      "answer": "Please ask a non-empty question about Nexova's policies, pricing, or services.",
+      "error": "question must not be blank",
+      "failed_node": "receive_question"
+    }
+  ],
+  "langsmith": {
+    "tracing_enabled": true,
+    "project": "nexova-support-agent"
+  }
+}

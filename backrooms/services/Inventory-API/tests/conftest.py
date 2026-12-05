@@ -25,6 +25,12 @@ for candidate in (INVENTORY_ROOT, BACKROOMS_ROOT, REPO_ROOT):
 # Must be set before importing the database module, which reads it at import time.
 os.environ.setdefault("DATABASE_URL", "sqlite://")
 
+# Keep support-agent tests hermetic: in-memory checkpoints and no LangSmith
+# network calls unless a test explicitly opts in.
+os.environ.setdefault("AGENT_CHECKPOINT_DB", "")
+os.environ.setdefault("LANGSMITH_TRACING", "false")
+os.environ.setdefault("LANGCHAIN_TRACING_V2", "false")
+
 from fastapi.testclient import TestClient  # noqa: E402
 from sqlalchemy import event  # noqa: E402
 from sqlalchemy.pool import StaticPool  # noqa: E402

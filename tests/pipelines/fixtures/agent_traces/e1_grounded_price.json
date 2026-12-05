@@ -1,0 +1,42 @@
+{
+  "trace_version": 1,
+  "run_id": "62612c5d-49be-4c8e-a2ea-b472ecc08a69",
+  "thread_id": "62612c5d-49be-4c8e-a2ea-b472ecc08a69",
+  "question": "How much does an 8-week corporate training programme cost for up to 15 people?",
+  "started_at": "2026-12-05T07:35:06.995584+00:00",
+  "finished_at": "2026-12-05T07:35:10.791464+00:00",
+  "outcome": "answered",
+  "answer": "An 8-week corporate training programme for up to 15 people starts at **$6,200 USD**.",
+  "error": null,
+  "failed_node": null,
+  "events": [
+    {
+      "seq": 0,
+      "node": "receive_question",
+      "at": "2026-12-05T07:35:07.158838+00:00",
+      "question": "How much does an 8-week corporate training programme cost for up to 15 people?",
+      "outcome": "received"
+    },
+    {
+      "seq": 1,
+      "node": "retrieve_context",
+      "at": "2026-12-05T07:35:09.712375+00:00",
+      "outcome": "retrieved",
+      "context_count": 1,
+      "source_documents": [
+        "pricing-model"
+      ]
+    },
+    {
+      "seq": 2,
+      "node": "generate_answer",
+      "at": "2026-12-05T07:35:10.790951+00:00",
+      "outcome": "answered",
+      "answer": "An 8-week corporate training programme for up to 15 people starts at **$6,200 USD**."
+    }
+  ],
+  "langsmith": {
+    "tracing_enabled": true,
+    "project": "nexova-support-agent"
+  }
+}

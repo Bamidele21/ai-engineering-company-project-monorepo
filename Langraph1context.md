@@ -4,7 +4,7 @@
 
 ## 🎯 Your challenge
 
-> 📌 You are building on **your own fork** of the company's **[monorepo](https://github.com/4GeeksAcademy/ai-engineering-company-project-monorepo)** selected at the beginning of the course — not on a new repository.
+
 
 You already built the four functions of your RAG system (`setup`, `embed`, `retrieve`, `query`) and exposed them through a FastAPI endpoint. It works, but it's a black box: it takes in a question and returns an answer, without anyone — including you — being able to see what decisions it made along the way.
 

@@ -13,3 +13,6 @@ prefect-data/
 
 # Staged uploads for the async task queue (Celery worker staging area)
 backrooms/services/APIs/uploads/
+
+# Support-agent runtime state (SQLite checkpoints, local traces)
+backrooms/services/.runtime/
