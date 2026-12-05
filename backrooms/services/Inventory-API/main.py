@@ -30,6 +30,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from database import init_inventory_schema
 from routers.inventory import router as inventory_router
 from schemas import HealthResponse
+from services.knowledge.router import router as knowledge_router
 from services.reporting.router import router as reporting_router
 from services.telemetry.router import router as telemetry_router
 
@@ -62,6 +63,7 @@ app.add_middleware(
 app.include_router(inventory_router)
 app.include_router(telemetry_router)
 app.include_router(reporting_router)
+app.include_router(knowledge_router)
 
 
 @app.get("/", response_model=HealthResponse)

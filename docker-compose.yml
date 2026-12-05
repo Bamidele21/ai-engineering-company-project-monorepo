@@ -63,6 +63,8 @@ services:
       # Container-to-container Prefect API; do not use localhost here.
       PREFECT_API_URL: http://prefect-server:4200/api
       PREFECT_DEPLOYMENT_NAME: weekly-office-program-performance
+      # The knowledge router talks to the Qdrant service by name.
+      QDRANT_URL: http://qdrant:6333
     volumes:
       - ./backrooms/services:/app/backrooms/services
       # The reporting router imports data.pipelines from the repository root.
@@ -71,6 +73,7 @@ services:
     command: sh -c "cd /app/backrooms/services/Inventory-API && uvicorn main:app --host 0.0.0.0 --port 8001 --reload"
     depends_on:
       - prefect-server
+      - qdrant
     networks:
       - nexova-net
 
@@ -159,6 +162,20 @@ services:
     networks:
       - nexova-net
 
+  # Vector store for the Milestone 7 RAG knowledge base. Host-run scripts and
+  # the Inventory API default to http://localhost:6333; containers use
+  # http://qdrant:6333. Data survives restarts via the named volume.
+  qdrant:
+    # Pinned to match the qdrant-client major/minor line used by the RAG code.
+    image: qdrant/qdrant:v1.20.0
+    ports:
+      - "6333:6333" # REST API
+      - "6334:6334" # gRPC
+    volumes:
+      - qdrant-data:/qdrant/storage
+    networks:
+      - nexova-net
+
   celery-worker:
     build:
       context: .
@@ -224,3 +241,4 @@ volumes:
   prefect-data:
   prefect-results:
   redis-data:
+  qdrant-data:

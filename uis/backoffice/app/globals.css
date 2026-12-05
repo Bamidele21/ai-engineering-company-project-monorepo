@@ -281,6 +281,18 @@ a { color: inherit; text-decoration: none; }
 .inventory-stock-hint { color: var(--bo-muted); font-size: 12px; }
 .inventory-stock-hint strong { color: var(--bo-ink); }
 
+/* Knowledge base (Milestone 7) */
+.knowledge-question-label { color: var(--bo-muted); display: grid; font-size: 11px; gap: 6px; margin-bottom: 16px; }
+.knowledge-question { border: 1px solid #bdd0cc; font: inherit; font-size: 13px; line-height: 1.5; min-height: 96px; padding: 10px 12px; resize: vertical; width: 100%; }
+.knowledge-question:focus { border-color: var(--bo-teal); outline: 2px solid var(--bo-mint); }
+.knowledge-counter { color: var(--bo-muted); font-size: 10px; letter-spacing: .05em; }
+.knowledge-examples { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.knowledge-examples button { background: var(--bo-mint); border: 1px solid #b9ded7; color: var(--bo-teal); cursor: pointer; font-size: 11px; padding: 7px 10px; text-align: left; }
+.knowledge-examples button:disabled { cursor: not-allowed; opacity: .6; }
+.knowledge-answer { font-size: 14px; line-height: 1.7; margin: 16px 0 0; white-space: pre-wrap; }
+.knowledge-answer-muted { color: var(--bo-muted); }
+.knowledge-asked { color: var(--bo-muted); font-size: 11px; margin: 14px 0 0; }
+
 @media (max-width: 900px) {
   .inventory-form-grid { grid-template-columns: 1fr; }
 }

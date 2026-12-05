@@ -1,5 +1,119 @@
 # Progress
 
+# RAG knowledge base — Phase 6: design document and submission evidence (2026-12-04)
+
+Scope changed:
+1. `docs/rag/rag-design.md` (new) — end-to-end RAG design, chunking rationale, embedding/generation models, vector/distance/threshold tuning, API/UI, Recall@3 evidence, operations, and submission evidence.
+
+What changed:
+1. Documented the full flow (load → chunk → embed → index → retrieve → prompt → generate → endpoint), the four source documents and the 15-chunk distribution, the payload schema, deterministic ids/idempotency, and the repository map.
+2. Justified the 0.35 cosine threshold with live off-topic scores (0.04–0.19) versus relevant scores (0.43–0.64), and recorded the prompt guardrails and the threshold-disabled Recall@3 method.
+3. Added submission evidence: example question/answer, collection name, chunk count, one-line chunking summary, and the Recall@3 result.
+
+Validation performed:
+1. Live off-topic score probe: 0.039 / 0.132 / 0.193 against the 0.35 cutoff; relevant live hits were ≥0.43.
+2. `python -m data.eval.eval_rag` → Recall@3 = 12/12 = 100% (target ≥80%).
+3. Documentation-only change: exemption #1 under `.agents/rules/test-coverage.md` (no functional behaviour changed).
+4. `git diff --check` clean; no protected path modified.
+
+Remaining risks / notes:
+1. Faithfulness is prompt-guarded but not yet automatically scored; a "every number appears in retrieved context" check is a reasonable follow-up.
+2. The `/knowledge` UI has not had a manual browser click-through in this session (typecheck/lint/build/unit tests passed).
+3. Phase 4–6 changes remain uncommitted for developer review (Phases 1 and 2/3 were committed by the developer).
+
+# RAG knowledge base — Phases 4 & 5: backoffice query UI and Recall@3 eval (2026-12-04)
+
+Scope changed:
+1. `uis/backoffice/app/knowledge/page.tsx` (new) — `/knowledge` query interface (question textarea, example prompts, loading/error/answer states).
+2. `uis/backoffice/lib/knowledge.ts` (new) — typed `askKnowledgeBase()` client (POST `/knowledge/query`, validates `{answer}`, never surfaces chunks or scores).
+3. `uis/backoffice/lib/__tests__/knowledge.test.ts` (new) — 7 client tests.
+4. `uis/backoffice/components/backoffice/BackofficeShell.tsx` — Knowledge base nav entry (07).
+5. `uis/backoffice/app/globals.css` — knowledge form/answer styles reusing the existing design tokens.
+6. `data/eval/test-queries.json` (new) — 12 questions covering all four documents, including four real objections.
+7. `data/eval/eval_rag.py` (new) and `data/eval/__init__.py` — Recall@3 harness (unfiltered ranking, 80% target, exit code 1 on miss).
+8. `tests/pipelines/test_rag_eval.py` (new) — 12 tests (query-set integrity, relevance matching including line-wrapped phrases, recall math, CLI exit codes).
+
+What changed:
+1. The UI posts the trimmed question to the Inventory API knowledge endpoint through `authorizedFetch`, shows a consulting state, surfaces API errors with `role="alert"`, and renders only the generated answer plus the asked question. Retrieval chunks and similarity scores are never displayed.
+2. The client rejects blank questions locally, validates the `{answer}` shape, and trims the answer. It reuses the backoffice shell/design system (which is light-only by design, so no separate dark theme was invented).
+3. The Recall@3 evaluation retrieves the top 3 with the similarity threshold disabled (`min_score=-1.0`) to measure ranking quality, then requires the expected source and phrase in a hit. Phrase matching normalises whitespace because the Markdown corpus line-wraps mid-phrase.
+
+Validation performed:
+1. `npx jest uis/backoffice` → 116 passed across 14 suites (7 new knowledge client tests).
+2. `npx tsc --noEmit -p uis/backoffice/tsconfig.json` → clean; `npm run lint` → clean.
+3. `npm run build` in `uis/backoffice` → passed; `/knowledge` appears among the 17 generated routes.
+4. `pytest tests/pipelines/test_rag.py tests/pipelines/test_rag_eval.py` → 43 passed; backend `test_knowledge_query.py` → 5 passed.
+5. Live `python -m data.eval.eval_rag` → Recall@3 = 12/12 = 100% (target 80%). The two initial "misses" were substring artefacts from source line-wrapping, not ranking failures; whitespace normalisation fixed the matcher.
+
+Remaining risks / notes:
+1. The UI was typechecked, linted, built, and its data client unit-tested; a manual browser click-through was not performed in this session (it needs the dev stack plus login).
+2. The eval measures ranking only; threshold behaviour is validated separately (off-topic questions return no context, so the model refuses).
+3. `test-queries.json` is Nexova-specific and should grow with the corpus.
+4. Re-run the eval after any chunking, embedding-model, or threshold change.
+
+# RAG knowledge base — Phases 2 & 3: retrieval, generation, query endpoint (2026-12-04)
+
+Scope changed:
+1. `data/pipelines/rag.py` (new) — `retrieve()`, `generate_answer()`, `build_messages()`, `query()`.
+2. `backrooms/services/knowledge/` (new) — `models.py` (request/response + whitespace validator) and `router.py` (`POST /knowledge/query`).
+3. `backrooms/services/Inventory-API/main.py` — mounts the knowledge router next to telemetry/reporting.
+4. `tests/pipelines/test_rag.py` — added 15 Phase 2 tests (31 total).
+5. `backrooms/services/Inventory-API/tests/test_knowledge_query.py` (new) — 5 endpoint tests.
+6. `backrooms/services/pyproject.toml`, `uv.lock`, `requirements.txt` — added `qdrant-client==1.20.0` and `openai==3.63.0`; requirements regenerated with the documented `uv export` command.
+7. `docker-compose.yml` — `inventory-api` gets `QDRANT_URL=http://qdrant:6333` and `depends_on: qdrant`.
+
+What changed:
+1. `retrieve()` embeds the question with the shared `embed()`, searches with qdrant-client's `query_points` (note: `search()` no longer exists in 1.20), drops every hit below the threshold (`RAG_MIN_SCORE`, default 0.35, overridable), and returns plain payload dicts plus a `score` key. It can legitimately return fewer than `k` — or zero.
+2. `generate_answer()` assembles a system prompt in Nexova salesperson voice with hard guardrails: context-only answers, discounts below 22% deferred to Marcos Ibáñez, delivery times as averages except the contractual 6-month replacement guarantee, competitor transparency, and no raw context/score leakage. It calls `4GEEKS_LLM` via `chat.completions`. Empty retrieval still calls the model with an explicit no-context refusal instruction.
+3. `query()` is `retrieve()` + `generate_answer()`. The router only calls `query()` and returns `{ "answer": ... }`; chunks and similarity scores never reach the client.
+4. Request validation trims whitespace and rejects blank questions (422). Upstream failures map to a safe 503 (`Knowledge base unavailable`).
+
+Validation performed:
+1. `data/pipelines/.venv/Scripts/python.exe -m pytest tests/pipelines/test_rag.py -q` → 31 passed.
+2. `python -m pytest backrooms/services/Inventory-API/tests/test_knowledge_query.py -q` → 5 passed.
+3. Live retrieval/generation against Qdrant + the 4Geeks LLM:
+   - "How much does an 8-week training program cost?" → `pricing-model` / Corporate training (0.633) → "$6,200 USD for groups up to 15; larger groups need a custom quote."
+   - "What happens if the shortlist does not work for me?" → `objection-handling` (0.639) → one additional search round at no cost, given specific feedback.
+   - "Can I get a discount below 22 percent?" → `objection-handling` (0.433) → requires Marcos Ibáñez's approval; no invented discount.
+   - "What is the capital of France?" → 0 hits above threshold → honest "knowledge base doesn't have enough information" answer.
+   - Answers are valid UTF-8 (verified via `ascii()`; earlier mojibake was only the Windows console codepage).
+4. `docker compose config -q` passed.
+
+Remaining risks / notes:
+1. `query()` and the endpoint are synchronous; generation can take seconds. FastAPI runs sync handlers in a threadpool, acceptable for the milestone UI.
+2. The 0.35 cosine threshold is a starting default; the Phase 5b Recall@3 eval will confirm or retune it. Retrieval already returns fewer than k and zero for off-topic questions.
+3. Guardrails reduce but cannot eliminate LLM non-compliance; Phase 5b/6 faithfulness checks validate that numbers come from the retrieved chunks.
+4. `backrooms/services/requirements.txt` must be regenerated whenever the RAG dependencies in `pyproject.toml` change; the exact `uv export` command is recorded at the top of that file.
+
+# RAG knowledge base — Phase 1: corpus, chunking, embeddings, Qdrant indexing (2026-12-04)
+
+Scope changed:
+1. `data/process/rag.py` (new) — corpus loading, semantic Markdown chunking, `embed()`, and idempotent Qdrant `setup()`.
+2. `tests/pipelines/test_rag.py` (new) — 16 unit tests (chunking, embed, setup) with in-memory Qdrant and embeddings fakes; no network/API key required.
+3. `data/pipelines/pyproject.toml`, `data/pipelines/uv.lock` — added RAG dependencies via `uv add`: `qdrant-client>=1.20.0`, `openai>=3.63.0`.
+4. `docker-compose.yml` — new `qdrant` service (`qdrant/qdrant:v1.20.0`, ports 6333/6334, named volume `qdrant-data`).
+5. `.env.example` — documented `QDRANT_URL`, `QDRANT_API_KEY`, `RAG_COLLECTION=nexova_knowledge`, `RAG_MIN_SCORE`, and the four `4GEEKS_*` model/credential vars.
+
+What changed:
+1. `load_documents()` reads the four files under `docs/company-knowledge-base/`, keyed by the BRIEFING `source_document` slug; missing or empty sources raise `FileNotFoundError`.
+2. Semantic chunking groups blank-line blocks, attaches a `Label:` block to its following list, and splits only substantial standalone list items. Each chunk is prefixed with the document title/section so it stands alone. 15 chunks total: service-lines 4, pricing-model 3, hiring-process-sla 4, objection-handling 4 (every document meets the ≥3 rule).
+3. `embed()` uses only `4GEEKS_EMBEDDING_MODEL` through the OpenAI SDK against the LiteLLM gateway (`4GEEKS_BASE_URL` + `/v1`); `4GEEKS_LLM` is reserved for the Phase 2 generation step.
+4. `setup()` measures the vector size from the first real embedding, creates collection `nexova_knowledge` (cosine distance) if absent, and upserts chunks with deterministic `uuid5` point ids — re-running overwrites rather than duplicating. `recreate=True` drops/recreates the collection. Upserts are batched.
+5. `QDRANT_URL` also accepts an embedded filesystem path or `":memory:"` for offline verification when Docker is unavailable.
+
+Validation performed:
+1. `data/pipelines/.venv/Scripts/python.exe -m pytest tests/pipelines/test_rag.py -q` → 16 passed.
+2. Live Qdrant smoke test (server v1.20.0, synthetic embeddings to isolate infra): `setup(recreate=True)` created the collection and indexed 15 points with intact payloads; an idempotent re-run stayed at 15 points; the smoke collection was then deleted.
+3. `docker compose config -q` passed; the `qdrant` container is healthy on 6333/6334.
+4. Real 4Geeks embeddings ran end-to-end after the developer supplied a fresh key: 1024-dim float vectors from `pplx-embed-v1-0.6b`; `python -m data.process.rag --recreate` built `nexova_knowledge` with 15 points at cosine distance, and a scroll confirmed intact payloads.
+5. Idempotency on live Qdrant: re-running `setup()` without `--recreate` reported `created: false` and the point count stayed at 15.
+
+Remaining risks / notes:
+1. RESOLVED — the expired key was replaced by the developer in-session; live embeddings and indexing now work (1024 dimensions).
+2. `.env` was not modified by the agent (the developer supplied the key). New Qdrant/RAG/4Geeks vars are documented in `.env.example`; the existing key names (`4GEEKS_API_KEY`, `4GEEKS_BASE_URL`, `4GEEKS_EMBEDDING_MODEL`, `4GEEKS_LLM`) are what the code reads.
+3. `setup()` reads the vector dimension from the first embedding response (1024 for this model) rather than hardcoding it, so swapping the 4Geeks embedding model does not require code changes.
+4. Qdrant image is pinned to v1.20.0 to match `qdrant-client` 1.20.0 and avoid a major/minor skew warning.
+
 # Async task queue — DEV-55 Celery + Redis milestone (2026-11-18)
 
 Scope changed:
