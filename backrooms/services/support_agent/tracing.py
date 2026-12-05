@@ -24,8 +24,9 @@ from typing import Any
 from dotenv import load_dotenv
 
 from .state import OUTCOME_ERROR
+from .tools.incidents import SAFE_RECORD_FIELDS
 
-TRACE_SCHEMA_VERSION = 1
+TRACE_SCHEMA_VERSION = 2
 DEFAULT_PROJECT = "nexova-support-agent"
 DEFAULT_ENDPOINT = "https://api.smith.langchain.com"
 
@@ -35,11 +36,16 @@ _EVIDENCE_DIR = _REPO_ROOT / "docs" / "langgraph" / "evidence"
 
 _TRACE_UPDATE_KEYS = (
     "question",
+    "route",
+    "policy_question",
+    "incident_question",
     "outcome",
     "answer",
     "error",
     "failed_node",
 )
+
+_FILTER_KEYS = ("status", "origin", "branch", "category")
 
 
 def _utc_now() -> str:
@@ -116,6 +122,41 @@ def build_run_config(
     }
 
 
+def _sanitize_incident_query(value: Any) -> Any:
+    """Keep only the identifier and supported filters (no credentials)."""
+
+    if not isinstance(value, dict):
+        return value
+    filters = {
+        key: value[key]
+        for key in _FILTER_KEYS
+        if value.get(key)
+    }
+    return {"incident_id": value.get("incident_id"), "filters": filters}
+
+
+def _sanitize_records(records: Any) -> list[dict[str, Any]]:
+    safe: list[dict[str, Any]] = []
+    for record in records or []:
+        if isinstance(record, dict):
+            safe.append({key: record.get(key) for key in SAFE_RECORD_FIELDS})
+    return safe
+
+
+def _sanitize_tool_result(value: Any) -> Any:
+    """Project tool results to safe fields; never export title/description."""
+
+    if not isinstance(value, dict):
+        return value
+    records = list(value.get("records") or [])
+    return {
+        "outcome": value.get("outcome"),
+        "count": value.get("count", len(records)),
+        "records": _sanitize_records(records),
+        "error": value.get("error"),
+    }
+
+
 def _sanitize_update(update: dict[str, Any]) -> dict[str, Any]:
     """Keep safe trace fields only; never export raw retrieved chunk text."""
 
@@ -131,6 +172,12 @@ def _sanitize_update(update: dict[str, Any]) -> dict[str, Any]:
         )
         clean["context_count"] = len(context)
         clean["source_documents"] = documents
+    if "incident_query" in update:
+        clean["incident_query"] = _sanitize_incident_query(update["incident_query"])
+    if "tool_result" in update:
+        clean["tool_result"] = _sanitize_tool_result(update["tool_result"])
+    if "sources" in update:
+        clean["sources"] = list(update.get("sources") or [])
     return clean
 
 
@@ -211,6 +258,12 @@ def run_graph(
         "answer": answer,
         "error": raw_state.get("error"),
         "failed_node": raw_state.get("failed_node"),
+        "route": raw_state.get("route"),
+        "sources": list(raw_state.get("sources") or []),
+        "incident_query": _sanitize_incident_query(
+            raw_state.get("incident_query")
+        ),
+        "tool_result": _sanitize_tool_result(raw_state.get("tool_result")),
         "events": events,
         "langsmith": {
             "tracing_enabled": tracing_enabled(),

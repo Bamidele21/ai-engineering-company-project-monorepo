@@ -1,0 +1,52 @@
+{
+  "trace_version": 2,
+  "run_id": "49425250-d65c-4d64-9d80-1b3c42940f30",
+  "thread_id": "49425250-d65c-4d64-9d80-1b3c42940f30",
+  "question": "What is the status of ticket 482?",
+  "started_at": "2026-12-05T08:39:41.293717+00:00",
+  "finished_at": "2026-12-05T08:39:44.433202+00:00",
+  "outcome": "clarification",
+  "answer": "To look up an incident I need its UUID (a 36-character identifier), or supported filters such as status, origin, branch, or category. A legacy ticket number like '482' can't be looked up directly, and I won't guess an identifier.",
+  "error": null,
+  "failed_node": null,
+  "route": "clarify",
+  "sources": [],
+  "incident_query": {
+    "incident_id": null,
+    "filters": {}
+  },
+  "tool_result": null,
+  "events": [
+    {
+      "seq": 0,
+      "node": "receive_question",
+      "at": "2026-12-05T08:39:41.494615+00:00",
+      "question": "What is the status of ticket 482?",
+      "outcome": "received"
+    },
+    {
+      "seq": 1,
+      "node": "classify_request",
+      "at": "2026-12-05T08:39:44.431828+00:00",
+      "route": "clarify",
+      "policy_question": "What is the status of ticket 482?",
+      "incident_question": "What is the status of ticket 482?",
+      "outcome": "classified",
+      "incident_query": {
+        "incident_id": null,
+        "filters": {}
+      }
+    },
+    {
+      "seq": 2,
+      "node": "request_clarification",
+      "at": "2026-12-05T08:39:44.432805+00:00",
+      "outcome": "clarification",
+      "answer": "To look up an incident I need its UUID (a 36-character identifier), or supported filters such as status, origin, branch, or category. A legacy ticket number like '482' can't be looked up directly, and I won't guess an identifier."
+    }
+  ],
+  "langsmith": {
+    "tracing_enabled": true,
+    "project": "nexova-support-agent"
+  }
+}

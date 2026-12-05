@@ -33,17 +33,20 @@ def test_run_graph_records_ordered_sanitized_events(monkeypatch):
     nodes_run = [event["node"] for event in result.trace["events"]]
     assert nodes_run == [
         "receive_question",
+        "classify_request",
         "retrieve_context",
         "generate_answer",
     ]
-    retrieve_event = result.trace["events"][1]
+    retrieve_event = result.trace["events"][2]
     assert retrieve_event["context_count"] == 1
     assert retrieve_event["source_documents"] == ["pricing-model"]
     assert "text" not in retrieve_event
     assert "starting at 6,200 USD" not in json.dumps(result.trace["events"])
     assert result.outcome == OUTCOME_ANSWERED
     assert result.trace["run_id"] == result.run_id
-    assert result.trace["trace_version"] == 1
+    assert result.trace["trace_version"] == 2
+    assert result.trace["route"] == "rag"
+    assert result.trace["sources"] == ["rag"]
 
 
 def test_failed_generation_is_traced_with_failed_node(monkeypatch):

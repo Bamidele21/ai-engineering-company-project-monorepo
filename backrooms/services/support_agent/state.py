@@ -1,8 +1,15 @@
 """Minimal typed state for the Nexova support-agent graph.
 
 The state intentionally carries only what a node needs to decide the next step:
-the question, the retrieved context, the answer, and an explicit outcome/error
-pair. There is no conversation history.
+the question, the selected route, the retrieved context, the typed incident
+lookup result, the answer, and an explicit outcome/error pair. There is no
+conversation history.
+
+Sprint 2 adds exactly four justified fields on top of the Part 1 state:
+``route`` (the classified source plan), ``incident_query`` (validated tool
+arguments), ``policy_question``/``incident_question`` (the mixed-request
+subquestions), ``tool_result`` (the discriminated tool result) and ``sources``
+(the ordered sources actually used, for the trace).
 """
 
 from __future__ import annotations
@@ -11,12 +18,19 @@ from typing import Any, TypedDict
 
 
 OUTCOME_RECEIVED = "received"
+OUTCOME_CLASSIFIED = "classified"
 OUTCOME_INVALID_INPUT = "invalid_input"
+OUTCOME_CLARIFICATION = "clarification"
 OUTCOME_RETRIEVED = "retrieved"
 OUTCOME_RETRIEVAL_ERROR = "retrieval_error"
 OUTCOME_ANSWERED = "answered"
 OUTCOME_GENERATION_ERROR = "generation_error"
 OUTCOME_NO_INFORMATION = "no_information"
+OUTCOME_INCIDENT_FOUND = "incident_found"
+OUTCOME_INCIDENT_EMPTY = "incident_empty"
+OUTCOME_INCIDENT_NOT_FOUND = "incident_not_found"
+OUTCOME_TOOL_FALLBACK = "tool_fallback"
+OUTCOME_COMPOSED = "composed"
 OUTCOME_ERROR = "error"
 
 
@@ -28,7 +42,13 @@ class AgentState(TypedDict, total=False):
     """The complete graph state. ``total=False`` lets each node return a patch."""
 
     question: str
+    route: str
     context: list[dict[str, Any]]
+    incident_query: dict[str, Any]
+    policy_question: str
+    incident_question: str
+    tool_result: dict[str, Any]
+    sources: list[str]
     answer: str
     outcome: str
     error: str

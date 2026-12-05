@@ -3,6 +3,9 @@
 The graph is compiled before any execution. ``build_graph`` also validates its
 own topology contract because LangGraph does not runtime-type-check
 ``TypedDict`` state or verify every declared destination for us.
+
+Sprint 2 adds automatic source selection and a read-only incident tool node
+while keeping the Part 1 RAG path intact.
 """
 
 from __future__ import annotations
@@ -21,8 +24,14 @@ GRAPH_NAME = "nexova_support_agent"
 
 NODE_NAMES: tuple[str, ...] = (
     "receive_question",
+    "classify_request",
     "retrieve_context",
     "generate_answer",
+    "lookup_incident",
+    "render_incident",
+    "tool_fallback",
+    "compose_answer",
+    "request_clarification",
     "invalid_input",
     "no_information",
     "safe_error",
@@ -30,6 +39,10 @@ NODE_NAMES: tuple[str, ...] = (
 
 STATIC_EDGES: dict[str, tuple[str, ...]] = {
     START: ("receive_question",),
+    "render_incident": (END,),
+    "tool_fallback": (END,),
+    "compose_answer": (END,),
+    "request_clarification": (END,),
     "invalid_input": (END,),
     "no_information": (END,),
     "safe_error": (END,),
@@ -38,16 +51,29 @@ STATIC_EDGES: dict[str, tuple[str, ...]] = {
 CONDITIONAL_TARGETS: dict[str, dict[str, str]] = {
     "receive_question": {
         "invalid_input": "invalid_input",
+        "classify_request": "classify_request",
+    },
+    "classify_request": {
+        "safe_error": "safe_error",
         "retrieve_context": "retrieve_context",
+        "lookup_incident": "lookup_incident",
+        "request_clarification": "request_clarification",
     },
     "retrieve_context": {
         "safe_error": "safe_error",
         "generate_answer": "generate_answer",
         "no_information": "no_information",
+        "lookup_incident": "lookup_incident",
     },
     "generate_answer": {
         "safe_error": "safe_error",
+        "lookup_incident": "lookup_incident",
         "end": END,
+    },
+    "lookup_incident": {
+        "render_incident": "render_incident",
+        "tool_fallback": "tool_fallback",
+        "compose_answer": "compose_answer",
     },
 }
 
@@ -126,31 +152,34 @@ def build_graph(
     validate_topology(NODE_NAMES, CONDITIONAL_TARGETS, STATIC_EDGES)
 
     builder = StateGraph(AgentState)
-    builder.add_node(
-        "receive_question",
-        checked_node("receive_question", nodes.receive_question),
-    )
-    builder.add_node(
-        "retrieve_context",
-        checked_node("retrieve_context", nodes.retrieve_context),
-    )
-    builder.add_node(
-        "generate_answer",
-        checked_node("generate_answer", nodes.generate_answer),
-    )
-    builder.add_node(
-        "invalid_input", checked_node("invalid_input", nodes.invalid_input)
-    )
-    builder.add_node(
-        "no_information", checked_node("no_information", nodes.no_information)
-    )
-    builder.add_node("safe_error", checked_node("safe_error", nodes.safe_error))
+
+    node_fns = {
+        "receive_question": nodes.receive_question,
+        "classify_request": nodes.classify_request,
+        "retrieve_context": nodes.retrieve_context,
+        "generate_answer": nodes.generate_answer,
+        "lookup_incident": nodes.lookup_incident,
+        "render_incident": nodes.render_incident,
+        "tool_fallback": nodes.tool_fallback,
+        "compose_answer": nodes.compose_answer,
+        "request_clarification": nodes.request_clarification,
+        "invalid_input": nodes.invalid_input,
+        "no_information": nodes.no_information,
+        "safe_error": nodes.safe_error,
+    }
+    for name, fn in node_fns.items():
+        builder.add_node(name, checked_node(name, fn))
 
     builder.add_edge(START, "receive_question")
     builder.add_conditional_edges(
         "receive_question",
         nodes.route_after_receive,
         CONDITIONAL_TARGETS["receive_question"],
+    )
+    builder.add_conditional_edges(
+        "classify_request",
+        nodes.route_after_classify,
+        CONDITIONAL_TARGETS["classify_request"],
     )
     builder.add_conditional_edges(
         "retrieve_context",
@@ -162,6 +191,15 @@ def build_graph(
         nodes.route_after_generate,
         CONDITIONAL_TARGETS["generate_answer"],
     )
+    builder.add_conditional_edges(
+        "lookup_incident",
+        nodes.route_after_lookup,
+        CONDITIONAL_TARGETS["lookup_incident"],
+    )
+    builder.add_edge("render_incident", END)
+    builder.add_edge("tool_fallback", END)
+    builder.add_edge("compose_answer", END)
+    builder.add_edge("request_clarification", END)
     builder.add_edge("invalid_input", END)
     builder.add_edge("no_information", END)
     builder.add_edge("safe_error", END)

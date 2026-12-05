@@ -1,0 +1,27 @@
+============================= test session starts =============================
+platform win32 -- Python 3.13.2, pytest-9.1.1, pluggy-1.6.0 -- C:\Users\bamba\OneDrive\Desktop\4geeks Academy Work\Milestone_Projects\ai-engineering-company-project-monorepo\backrooms\services\.venv\Scripts\python.exe
+cachedir: .pytest_cache
+rootdir: C:\Users\bamba\OneDrive\Desktop\4geeks Academy Work\Milestone_Projects\ai-engineering-company-project-monorepo
+plugins: anyio-4.15.1, langsmith-0.16.8, cov-7.1.0
+collecting ... collected 18 items
+
+..\..\tests\pipelines\test_agent_evals.py::test_e1_grounded_price_uses_pricing_source_once PASSED [  5%]
+..\..\tests\pipelines\test_agent_evals.py::test_e2_policy_guardrail_requires_marcos_approval PASSED [ 11%]
+..\..\tests\pipelines\test_agent_evals.py::test_e3_no_knowledge_skips_generation_and_refuses PASSED [ 16%]
+..\..\tests\pipelines\test_agent_evals.py::test_e4_invalid_input_short_circuits PASSED [ 22%]
+..\..\tests\pipelines\test_agent_evals.py::test_e5_tool_only_routes_to_incident_without_rag PASSED [ 27%]
+..\..\tests\pipelines\test_agent_evals.py::test_e6_rag_only_never_calls_the_tool PASSED [ 33%]
+..\..\tests\pipelines\test_agent_evals.py::test_e7_tool_failure_respects_deadline_and_does_not_guess PASSED [ 38%]
+..\..\tests\pipelines\test_agent_evals.py::test_e8_both_sources_run_in_order_and_compose PASSED [ 44%]
+..\..\tests\pipelines\test_agent_evals.py::test_e9_clarification_never_fabricates_identifier_or_status PASSED [ 50%]
+..\..\tests\pipelines\test_agent_evals.py::test_every_trace_fixture_has_a_valid_schema[e1_grounded_price.json] PASSED [ 55%]
+..\..\tests\pipelines\test_agent_evals.py::test_every_trace_fixture_has_a_valid_schema[e2_policy_guardrail.json] PASSED [ 61%]
+..\..\tests\pipelines\test_agent_evals.py::test_every_trace_fixture_has_a_valid_schema[e3_no_knowledge.json] PASSED [ 66%]
+..\..\tests\pipelines\test_agent_evals.py::test_every_trace_fixture_has_a_valid_schema[e4_invalid_input.json] PASSED [ 72%]
+..\..\tests\pipelines\test_agent_evals.py::test_every_trace_fixture_has_a_valid_schema[e5_tool_only.json] PASSED [ 77%]
+..\..\tests\pipelines\test_agent_evals.py::test_every_trace_fixture_has_a_valid_schema[e6_rag_only.json] PASSED [ 83%]
+..\..\tests\pipelines\test_agent_evals.py::test_every_trace_fixture_has_a_valid_schema[e7_tool_failure.json] PASSED [ 88%]
+..\..\tests\pipelines\test_agent_evals.py::test_every_trace_fixture_has_a_valid_schema[e8_both_sources.json] PASSED [ 94%]
+..\..\tests\pipelines\test_agent_evals.py::test_every_trace_fixture_has_a_valid_schema[e9_clarification.json] PASSED [100%]
+
+============================= 18 passed in 0.07s ==============================
