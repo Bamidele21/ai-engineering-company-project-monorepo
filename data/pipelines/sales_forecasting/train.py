@@ -106,6 +106,17 @@ class RandomForestForecaster:
             self.series_start,
         )
 
+    def fitted_values(self, frame: pd.DataFrame) -> pd.Series:
+        """In-sample fitted revenue on the usable (post-warm-up) rows."""
+
+        if self.model is None or self.series_start is None:
+            raise TrainError(
+                "Random Forest forecaster must be fitted before producing fitted values"
+            )
+        matrix = training_matrix(frame, self.series_start)
+        predictions = self.model.predict(matrix.X)
+        return pd.Series(predictions, index=matrix.dates, name="revenue_usd")
+
 
 def _trend_design(index: pd.DatetimeIndex, series_start: pd.Timestamp) -> pd.DataFrame:
     index = pd.DatetimeIndex(index)
@@ -181,6 +192,24 @@ class ResidualTrendForecaster:
         return pd.DataFrame(
             {"prediction": predictions},
             index=pd.DatetimeIndex(dates, name="month"),
+        )
+
+    def fitted_values(self, frame: pd.DataFrame) -> pd.Series:
+        """In-sample fitted revenue on the usable (post-warm-up) rows."""
+
+        if self.residual_model is None or self.trend is None or self.series_start is None:
+            raise TrainError(
+                "Residual-trend forecaster must be fitted before producing fitted values"
+            )
+        featured = build_feature_frame(frame, self.series_start).dropna(
+            subset=list(FEATURE_COLUMNS)
+        )
+        X = featured.loc[:, list(FEATURE_COLUMNS)].astype(float)
+        design = _trend_design(featured.index, self.series_start)
+        trend_fit = self.trend.predict(design)
+        residual_fit = self.residual_model.predict(X)
+        return pd.Series(
+            trend_fit + residual_fit, index=featured.index, name="revenue_usd"
         )
 
 

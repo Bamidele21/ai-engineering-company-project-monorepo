@@ -105,6 +105,30 @@ only if it wins on validation RMSE. The final configuration is frozen before the
 
 Curated submission evidence lives in `docs/sales-forecasting/evidence/`.
 
+## Technical evaluation (`diagnostics.py`)
+
+The forecasting model has a dedicated evaluation step for the tech-lead ticket:
+is it underfitting, overfitting, or well fitted, how stable is it, and what
+specific fix is warranted.
+
+```powershell
+uv run python scripts/evaluate_sales_forecast.py `
+  --data data/raw/nexova_sales.csv `
+  --output data/eval
+```
+
+- **Method:** `TimeSeriesSplit(n_splits=5, test_size=12)` over the 2016–2023
+  training partition only (the 2024–2025 holdout is untouched). Each fold fits on
+  its own training window and forecasts validation months recursively, so lag and
+  rolling features cannot leak across the fold boundary.
+- **Outputs:** `data/eval/learning_curve.png` (training vs validation RMSE and MAE
+  by training-set size), `data/eval/cv_results.json`, and
+  `data/eval/evaluation_report.md` (per-fold metrics, mean ± standard deviation,
+  MAE-vs-RMSE business justification, explicit fit diagnosis, corrective action).
+- **Diagnosis rule (pre-registered):** validation/training RMSE gap ≥ 1.5 →
+  overfitting; else training RMSE ≥ 8% of mean revenue → underfitting; else well
+  fitted. The raw numbers are the primary evidence; the thresholds pick the label.
+
 ## Tests
 
 ```powershell
