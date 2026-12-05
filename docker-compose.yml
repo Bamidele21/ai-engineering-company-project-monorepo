@@ -63,6 +63,8 @@ services:
       # Container-to-container Prefect API; do not use localhost here.
       PREFECT_API_URL: http://prefect-server:4200/api
       PREFECT_DEPLOYMENT_NAME: weekly-office-program-performance
+      # The knowledge router talks to the Qdrant service by name.
+      QDRANT_URL: http://qdrant:6333
     volumes:
       - ./backrooms/services:/app/backrooms/services
       # The reporting router imports data.pipelines from the repository root.
@@ -71,6 +73,7 @@ services:
     command: sh -c "cd /app/backrooms/services/Inventory-API && uvicorn main:app --host 0.0.0.0 --port 8001 --reload"
     depends_on:
       - prefect-server
+      - qdrant
     networks:
       - nexova-net
 

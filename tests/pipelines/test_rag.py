@@ -16,6 +16,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from data.pipelines import rag as pipeline_rag
 from data.process import rag
 
 
@@ -265,3 +266,297 @@ def test_setup_rejects_empty_chunk_set(rag_env, monkeypatch):
 
     with pytest.raises(RuntimeError):
         rag.setup(client=FakeQdrant())
+
+
+# --------------------------------------------------------------------------- #
+# Phase 2 fakes: Qdrant search + generation chat
+# --------------------------------------------------------------------------- #
+
+
+class _Hit:
+    def __init__(self, payload: dict, score: float) -> None:
+        self.payload = payload
+        self.score = score
+
+
+class _QueryResponse:
+    def __init__(self, points: list[_Hit]) -> None:
+        self.points = points
+
+
+class FakeSearchQdrant:
+    def __init__(self, hits: list[_Hit]) -> None:
+        self.hits = hits
+        self.calls: list[dict] = []
+
+    def query_points(
+        self,
+        *,
+        collection_name,
+        query,
+        limit,
+        with_payload,
+        with_vectors,
+    ):
+        self.calls.append(
+            {
+                "collection_name": collection_name,
+                "query": query,
+                "limit": limit,
+                "with_payload": with_payload,
+                "with_vectors": with_vectors,
+            }
+        )
+        return _QueryResponse(self.hits[:limit])
+
+
+def _chat_response(content: str | None):
+    if content is None:
+        return type("Response", (), {"choices": []})()
+    message = type("Message", (), {"content": content})()
+    choice = type("Choice", (), {"message": message})()
+    return type("Response", (), {"choices": [choice]})()
+
+
+class _FakeChatCompletions:
+    def __init__(self, response=None, error: Exception | None = None) -> None:
+        self.response = response
+        self.error = error
+        self.calls: list[dict] = []
+
+    def create(self, *, model, messages, temperature):
+        self.calls.append(
+            {"model": model, "messages": messages, "temperature": temperature}
+        )
+        if self.error is not None:
+            raise self.error
+        return self.response
+
+
+class _FakeChatOpenAI:
+    def __init__(self, completions: _FakeChatCompletions) -> None:
+        self.chat = type("Chat", (), {"completions": completions})()
+
+
+def _hit(source_document: str, text: str, score: float) -> _Hit:
+    return _Hit(
+        {
+            "source_document": source_document,
+            "section": "section",
+            "text": text,
+        },
+        score,
+    )
+
+
+# --------------------------------------------------------------------------- #
+# retrieve()
+# --------------------------------------------------------------------------- #
+
+
+def test_retrieve_returns_payloads_above_threshold(rag_env, monkeypatch):
+    monkeypatch.setattr(rag, "embed", lambda text: [0.1, 0.2])
+    client = FakeSearchQdrant(
+        [
+            _hit("pricing-model", "8-week programme starts at 6,200 USD", 0.91),
+            _hit("service-lines", "irrelevant", 0.42),
+        ]
+    )
+
+    results = pipeline_rag.retrieve(
+        "how much does an 8 week program cost?", min_score=0.5, client=client
+    )
+
+    assert len(results) == 1
+    assert results[0]["source_document"] == "pricing-model"
+    assert results[0]["score"] == 0.91
+    assert isinstance(results[0], dict)
+    assert client.calls[0]["collection_name"] == "nexova_knowledge"
+    assert client.calls[0]["limit"] == 5
+    assert client.calls[0]["with_payload"] is True
+
+
+def test_retrieve_returns_fewer_than_k_and_respects_k(rag_env, monkeypatch):
+    monkeypatch.setattr(rag, "embed", lambda text: [0.1, 0.2])
+    client = FakeSearchQdrant(
+        [
+            _hit("pricing-model", "a", 0.9),
+            _hit("service-lines", "b", 0.1),
+        ]
+    )
+
+    fewer = pipeline_rag.retrieve("q", k=5, min_score=0.5, client=client)
+    assert len(fewer) == 1
+
+    limited = pipeline_rag.retrieve("q", k=1, min_score=0.0, client=client)
+    assert len(limited) == 1
+    assert client.calls[-1]["limit"] == 1
+
+
+def test_retrieve_uses_configured_default_threshold(rag_env, monkeypatch):
+    monkeypatch.setenv("RAG_MIN_SCORE", "0.75")
+    monkeypatch.setattr(rag, "embed", lambda text: [0.1])
+    client = FakeSearchQdrant(
+        [_hit("pricing-model", "keep", 0.8), _hit("service-lines", "drop", 0.7)]
+    )
+
+    results = pipeline_rag.retrieve("q", client=client)
+
+    assert [item["text"] for item in results] == ["keep"]
+
+
+def test_retrieve_rejects_empty_question(rag_env):
+    with pytest.raises(ValueError):
+        pipeline_rag.retrieve("   ", min_score=0.5, client=FakeSearchQdrant([]))
+
+
+def test_retrieve_rejects_invalid_k(rag_env):
+    with pytest.raises(ValueError):
+        pipeline_rag.retrieve("q", k=0, min_score=0.5, client=FakeSearchQdrant([]))
+
+
+def test_retrieve_rejects_invalid_threshold(rag_env):
+    with pytest.raises(ValueError):
+        pipeline_rag.retrieve(
+            "q", min_score=1.5, client=FakeSearchQdrant([])
+        )
+
+
+# --------------------------------------------------------------------------- #
+# generate_answer()
+# --------------------------------------------------------------------------- #
+
+
+def test_generate_answer_returns_model_output_with_context(rag_env, monkeypatch):
+    completions = _FakeChatCompletions(
+        response=_chat_response("The 8-week programme starts at 6,200 USD.")
+    )
+    monkeypatch.setattr(
+        rag, "_openai_client", lambda: _FakeChatOpenAI(completions)
+    )
+
+    answer = pipeline_rag.generate_answer(
+        "how much is the 8 week program?",
+        [{"source_document": "pricing-model", "section": "Corporate training", "text": "8-week program: starting at 6,200 USD"}],
+    )
+
+    assert answer == "The 8-week programme starts at 6,200 USD."
+    call = completions.calls[0]
+    assert call["model"] == "test-llm-model"
+    assert call["temperature"] == pipeline_rag.DEFAULT_TEMPERATURE
+    assert "8-week program: starting at 6,200 USD" in call["messages"][1]["content"]
+    assert "22%" in call["messages"][0]["content"]
+
+
+def test_generate_answer_without_context_still_calls_model(rag_env, monkeypatch):
+    completions = _FakeChatCompletions(
+        response=_chat_response(
+            "The knowledge base does not have that information."
+        )
+    )
+    monkeypatch.setattr(
+        rag, "_openai_client", lambda: _FakeChatOpenAI(completions)
+    )
+
+    answer = pipeline_rag.generate_answer("unrelated question", [])
+
+    assert "does not have that information" in answer
+    user_message = completions.calls[0]["messages"][1]["content"]
+    assert "no relevant documents were retrieved" in user_message
+
+
+def test_generate_answer_rejects_empty_question(rag_env):
+    with pytest.raises(ValueError):
+        pipeline_rag.generate_answer("  ", [])
+
+
+def test_generate_answer_raises_when_model_returns_no_choices(rag_env, monkeypatch):
+    completions = _FakeChatCompletions(response=_chat_response(None))
+    monkeypatch.setattr(
+        rag, "_openai_client", lambda: _FakeChatOpenAI(completions)
+    )
+
+    with pytest.raises(RuntimeError):
+        pipeline_rag.generate_answer("q", [])
+
+
+def test_generate_answer_raises_when_model_returns_empty_text(rag_env, monkeypatch):
+    completions = _FakeChatCompletions(response=_chat_response("   "))
+    monkeypatch.setattr(
+        rag, "_openai_client", lambda: _FakeChatOpenAI(completions)
+    )
+
+    with pytest.raises(RuntimeError):
+        pipeline_rag.generate_answer("q", [])
+
+
+def test_generate_answer_propagates_provider_errors(rag_env, monkeypatch):
+    completions = _FakeChatCompletions(error=RuntimeError("gateway down"))
+    monkeypatch.setattr(
+        rag, "_openai_client", lambda: _FakeChatOpenAI(completions)
+    )
+
+    with pytest.raises(RuntimeError, match="gateway down"):
+        pipeline_rag.generate_answer("q", [])
+
+
+# --------------------------------------------------------------------------- #
+# query()
+# --------------------------------------------------------------------------- #
+
+
+def test_query_composes_retrieve_and_generate(rag_env, monkeypatch):
+    context = [{"source_document": "pricing-model", "section": "Corporate training", "text": "RAW CHUNK TEXT"}]
+    seen: dict = {}
+
+    def fake_retrieve(question, *, k=5, min_score=None):
+        seen["question"] = question
+        seen["k"] = k
+        seen["min_score"] = min_score
+        return context
+
+    def fake_generate(question, received_context):
+        seen["context"] = received_context
+        return "MODEL OUTPUT"
+
+    monkeypatch.setattr(pipeline_rag, "retrieve", fake_retrieve)
+    monkeypatch.setattr(pipeline_rag, "generate_answer", fake_generate)
+
+    answer = pipeline_rag.query("  cost of training?  ", min_score=0.5)
+
+    assert answer == "MODEL OUTPUT"
+    assert "RAW CHUNK TEXT" not in answer
+    assert seen["question"] == "cost of training?"
+    assert seen["min_score"] == 0.5
+    assert seen["context"] is context
+
+
+def test_query_with_no_retrieval_passes_empty_context(rag_env, monkeypatch):
+    seen: dict = {}
+
+    monkeypatch.setattr(pipeline_rag, "retrieve", lambda question, **kw: [])
+    monkeypatch.setattr(
+        pipeline_rag,
+        "generate_answer",
+        lambda question, context: seen.setdefault("context", context)
+        or "No information available.",
+    )
+
+    answer = pipeline_rag.query("unrelated question")
+
+    assert answer == "No information available."
+    assert seen["context"] == []
+
+
+def test_query_rejects_empty_question_before_calling_pipeline(rag_env, monkeypatch):
+    called = {"retrieve": False}
+
+    def fake_retrieve(*args, **kwargs):
+        called["retrieve"] = True
+        return []
+
+    monkeypatch.setattr(pipeline_rag, "retrieve", fake_retrieve)
+
+    with pytest.raises(ValueError):
+        pipeline_rag.query("   ")
+    assert called["retrieve"] is False

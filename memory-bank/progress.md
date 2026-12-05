@@ -1,5 +1,39 @@
 # Progress
 
+# RAG knowledge base — Phases 2 & 3: retrieval, generation, query endpoint (2026-12-04)
+
+Scope changed:
+1. `data/pipelines/rag.py` (new) — `retrieve()`, `generate_answer()`, `build_messages()`, `query()`.
+2. `backrooms/services/knowledge/` (new) — `models.py` (request/response + whitespace validator) and `router.py` (`POST /knowledge/query`).
+3. `backrooms/services/Inventory-API/main.py` — mounts the knowledge router next to telemetry/reporting.
+4. `tests/pipelines/test_rag.py` — added 15 Phase 2 tests (31 total).
+5. `backrooms/services/Inventory-API/tests/test_knowledge_query.py` (new) — 5 endpoint tests.
+6. `backrooms/services/pyproject.toml`, `uv.lock`, `requirements.txt` — added `qdrant-client==1.20.0` and `openai==3.63.0`; requirements regenerated with the documented `uv export` command.
+7. `docker-compose.yml` — `inventory-api` gets `QDRANT_URL=http://qdrant:6333` and `depends_on: qdrant`.
+
+What changed:
+1. `retrieve()` embeds the question with the shared `embed()`, searches with qdrant-client's `query_points` (note: `search()` no longer exists in 1.20), drops every hit below the threshold (`RAG_MIN_SCORE`, default 0.35, overridable), and returns plain payload dicts plus a `score` key. It can legitimately return fewer than `k` — or zero.
+2. `generate_answer()` assembles a system prompt in Nexova salesperson voice with hard guardrails: context-only answers, discounts below 22% deferred to Marcos Ibáñez, delivery times as averages except the contractual 6-month replacement guarantee, competitor transparency, and no raw context/score leakage. It calls `4GEEKS_LLM` via `chat.completions`. Empty retrieval still calls the model with an explicit no-context refusal instruction.
+3. `query()` is `retrieve()` + `generate_answer()`. The router only calls `query()` and returns `{ "answer": ... }`; chunks and similarity scores never reach the client.
+4. Request validation trims whitespace and rejects blank questions (422). Upstream failures map to a safe 503 (`Knowledge base unavailable`).
+
+Validation performed:
+1. `data/pipelines/.venv/Scripts/python.exe -m pytest tests/pipelines/test_rag.py -q` → 31 passed.
+2. `python -m pytest backrooms/services/Inventory-API/tests/test_knowledge_query.py -q` → 5 passed.
+3. Live retrieval/generation against Qdrant + the 4Geeks LLM:
+   - "How much does an 8-week training program cost?" → `pricing-model` / Corporate training (0.633) → "$6,200 USD for groups up to 15; larger groups need a custom quote."
+   - "What happens if the shortlist does not work for me?" → `objection-handling` (0.639) → one additional search round at no cost, given specific feedback.
+   - "Can I get a discount below 22 percent?" → `objection-handling` (0.433) → requires Marcos Ibáñez's approval; no invented discount.
+   - "What is the capital of France?" → 0 hits above threshold → honest "knowledge base doesn't have enough information" answer.
+   - Answers are valid UTF-8 (verified via `ascii()`; earlier mojibake was only the Windows console codepage).
+4. `docker compose config -q` passed.
+
+Remaining risks / notes:
+1. `query()` and the endpoint are synchronous; generation can take seconds. FastAPI runs sync handlers in a threadpool, acceptable for the milestone UI.
+2. The 0.35 cosine threshold is a starting default; the Phase 5b Recall@3 eval will confirm or retune it. Retrieval already returns fewer than k and zero for off-topic questions.
+3. Guardrails reduce but cannot eliminate LLM non-compliance; Phase 5b/6 faithfulness checks validate that numbers come from the retrieved chunks.
+4. `backrooms/services/requirements.txt` must be regenerated whenever the RAG dependencies in `pyproject.toml` change; the exact `uv export` command is recorded at the top of that file.
+
 # RAG knowledge base — Phase 1: corpus, chunking, embeddings, Qdrant indexing (2026-12-04)
 
 Scope changed:
