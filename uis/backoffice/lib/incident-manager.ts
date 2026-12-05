@@ -70,6 +70,8 @@ export interface IncidentForm {
 export const INCIDENTS_API_URL =
   process.env.NEXT_PUBLIC_INVENTORY_API_URL ?? "http://localhost:8001";
 
+export const INCIDENTS_PAGE_SIZE = 30;
+
 export const BRANCH_OPTIONS: ReadonlyArray<{
   value: IncidentBranch;
   label: string;
@@ -156,6 +158,44 @@ export function validateIncidentForm(form: IncidentForm): Record<string, string>
 export interface IncidentApiError {
   message: string;
   fields: Record<string, string>;
+}
+
+export interface PaginationResult<T> {
+  items: T[];
+  page: number;
+  pageSize: number;
+  total: number;
+  totalPages: number;
+}
+
+/**
+ * Slice a list into one page, clamping the requested page into range.
+ *
+ * An empty list still reports `page: 1` / `totalPages: 1`, so the paginator
+ * never renders a blank "page 0 of 0" state. Invalid inputs (0, negative,
+ * NaN, or beyond the last page) clamp to the nearest valid page.
+ */
+export function paginate<T>(
+  items: readonly T[],
+  page: number,
+  pageSize: number = INCIDENTS_PAGE_SIZE
+): PaginationResult<T> {
+  const safeSize = Number.isFinite(pageSize)
+    ? Math.max(1, Math.floor(pageSize))
+    : INCIDENTS_PAGE_SIZE;
+  const total = items.length;
+  const totalPages = Math.max(1, Math.ceil(total / safeSize));
+  const requested = Number.isFinite(page) ? Math.floor(page) : 1;
+  const safePage = Math.min(Math.max(1, requested), totalPages);
+  const start = (safePage - 1) * safeSize;
+
+  return {
+    items: items.slice(start, start + safeSize),
+    page: safePage,
+    pageSize: safeSize,
+    total,
+    totalPages,
+  };
 }
 
 export class IncidentRequestError extends Error {

@@ -4,9 +4,11 @@ import { useState } from "react";
 import {
   BRANCH_OPTIONS,
   CATEGORY_OPTIONS,
+  INCIDENTS_PAGE_SIZE,
   ORIGIN_OPTIONS,
   STATUS_LABELS,
   nextStatuses,
+  paginate,
   type Incident,
   type IncidentFilters,
   type IncidentStatus,
@@ -53,6 +55,11 @@ export function IncidentList({
 }: IncidentListProps) {
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [rowError, setRowError] = useState("");
+  const [page, setPage] = useState(1);
+
+  const pageData = paginate(incidents, page);
+  const firstRow = pageData.total === 0 ? 0 : (pageData.page - 1) * INCIDENTS_PAGE_SIZE + 1;
+  const lastRow = Math.min(pageData.page * INCIDENTS_PAGE_SIZE, pageData.total);
 
   const changeStatus = async (incident: Incident, status: IncidentStatus) => {
     setPendingId(incident.id);
@@ -85,12 +92,13 @@ export function IncidentList({
           <span>Status</span>
           <select
             value={filters.status ?? ""}
-            onChange={(event) =>
+            onChange={(event) => {
+              setPage(1);
               onFilterChange({
                 ...filters,
                 status: event.target.value as IncidentFilters["status"],
-              })
-            }
+              });
+            }}
           >
             <option value="">All statuses</option>
             {Object.entries(STATUS_LABELS).map(([value, label]) => (
@@ -105,12 +113,13 @@ export function IncidentList({
           <span>Origin</span>
           <select
             value={filters.origin ?? ""}
-            onChange={(event) =>
+            onChange={(event) => {
+              setPage(1);
               onFilterChange({
                 ...filters,
                 origin: event.target.value as IncidentFilters["origin"],
-              })
-            }
+              });
+            }}
           >
             <option value="">All origins</option>
             {ORIGIN_OPTIONS.map((option) => (
@@ -125,12 +134,13 @@ export function IncidentList({
           <span>Branch</span>
           <select
             value={filters.branch ?? ""}
-            onChange={(event) =>
+            onChange={(event) => {
+              setPage(1);
               onFilterChange({
                 ...filters,
                 branch: event.target.value as IncidentFilters["branch"],
-              })
-            }
+              });
+            }}
           >
             <option value="">All branches</option>
             {BRANCH_OPTIONS.map((option) => (
@@ -164,8 +174,9 @@ export function IncidentList({
           No incidents match these filters yet. Log one above or clear a filter.
         </p>
       ) : (
-        <div className="incident-table-wrap">
-          <table className="incident-table">
+        <>
+          <div className="incident-table-wrap">
+            <table className="incident-table">
             <thead>
               <tr>
                 <th scope="col">Incident</th>
@@ -177,7 +188,7 @@ export function IncidentList({
               </tr>
             </thead>
             <tbody>
-              {incidents.map((incident) => {
+              {pageData.items.map((incident) => {
                 const options = nextStatuses(incident.status);
                 return (
                   <tr key={incident.id}>
@@ -226,7 +237,35 @@ export function IncidentList({
               })}
             </tbody>
           </table>
-        </div>
+          </div>
+
+          <nav className="incident-pagination" aria-label="Incident pagination">
+            <span>
+              Showing {firstRow}–{lastRow} of {pageData.total}
+            </span>
+            {pageData.totalPages > 1 ? (
+              <div className="incident-pagination-controls">
+                <button
+                  type="button"
+                  onClick={() => setPage(pageData.page - 1)}
+                  disabled={pageData.page <= 1}
+                >
+                  ← Previous
+                </button>
+                <span>
+                  Page {pageData.page} of {pageData.totalPages}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setPage(pageData.page + 1)}
+                  disabled={pageData.page >= pageData.totalPages}
+                >
+                  Next →
+                </button>
+              </div>
+            ) : null}
+          </nav>
+        </>
       )}
     </section>
   );
