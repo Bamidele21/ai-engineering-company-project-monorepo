@@ -1,0 +1,40 @@
+{
+  "trace_version": 1,
+  "run_id": "611343b5-c057-4e1b-b193-8efe0b94146c",
+  "thread_id": "611343b5-c057-4e1b-b193-8efe0b94146c",
+  "question": "What is the capital of France?",
+  "started_at": "2026-12-05T07:35:12.500118+00:00",
+  "finished_at": "2026-12-05T07:35:13.212525+00:00",
+  "outcome": "no_information",
+  "answer": "I don't have enough information in the Nexova knowledge base to answer that. I can only answer questions covered by our company documentation, so please confirm the details with a senior account manager.",
+  "error": null,
+  "failed_node": null,
+  "events": [
+    {
+      "seq": 0,
+      "node": "receive_question",
+      "at": "2026-12-05T07:35:12.502680+00:00",
+      "question": "What is the capital of France?",
+      "outcome": "received"
+    },
+    {
+      "seq": 1,
+      "node": "retrieve_context",
+      "at": "2026-12-05T07:35:13.210668+00:00",
+      "outcome": "retrieved",
+      "context_count": 0,
+      "source_documents": []
+    },
+    {
+      "seq": 2,
+      "node": "no_information",
+      "at": "2026-12-05T07:35:13.212152+00:00",
+      "outcome": "no_information",
+      "answer": "I don't have enough information in the Nexova knowledge base to answer that. I can only answer questions covered by our company documentation, so please confirm the details with a senior account manager."
+    }
+  ],
+  "langsmith": {
+    "tracing_enabled": true,
+    "project": "nexova-support-agent"
+  }
+}

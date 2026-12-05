@@ -1,0 +1,170 @@
+"""Tests for ``POST /agent/query``.
+
+The router must delegate to the compiled graph through the tracing runner,
+validate input at the boundary, and map failures to safe HTTP responses without
+leaking internals.
+"""
+
+from __future__ import annotations
+
+import services.support_agent.router as agent_router
+from services.support_agent.state import (
+    OUTCOME_ANSWERED,
+    OUTCOME_ERROR,
+    OUTCOME_NO_INFORMATION,
+)
+from services.support_agent.tracing import TraceResult
+
+
+def _result(outcome: str, answer: str, run_id: str = "run-123") -> TraceResult:
+    return TraceResult(
+        run_id=run_id,
+        thread_id=run_id,
+        outcome=outcome,
+        answer=answer,
+        trace={"run_id": run_id},
+    )
+
+
+def test_agent_query_delegates_to_compiled_graph(
+    inventory_client, monkeypatch
+):
+    captured: dict = {}
+    sentinel = object()
+    monkeypatch.setattr(agent_router, "get_compiled_graph", lambda: sentinel)
+
+    def fake_run_graph(graph, question, **kwargs):
+        captured["graph"] = graph
+        captured["question"] = question
+        return _result(OUTCOME_ANSWERED, "The 8-week programme starts at 6,200 USD.")
+
+    monkeypatch.setattr(agent_router, "run_graph", fake_run_graph)
+
+    response = inventory_client.post(
+        "/agent/query",
+        json={"question": "  How much is the 8-week programme?  "},
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "answer": "The 8-week programme starts at 6,200 USD.",
+        "run_id": "run-123",
+    }
+    assert captured["graph"] is sentinel
+    assert captured["question"] == "How much is the 8-week programme?"
+
+
+def test_agent_query_rejects_blank_question_without_running_graph(
+    inventory_client, monkeypatch
+):
+    called = {"value": False}
+
+    def fake_run_graph(graph, question, **kwargs):  # pragma: no cover
+        called["value"] = True
+        return _result(OUTCOME_ANSWERED, "unused")
+
+    monkeypatch.setattr(agent_router, "run_graph", fake_run_graph)
+
+    blank = inventory_client.post("/agent/query", json={"question": "   "})
+    missing = inventory_client.post("/agent/query", json={})
+
+    assert blank.status_code == 422
+    assert missing.status_code == 422
+    assert called["value"] is False
+
+
+def test_agent_query_returns_honest_no_information_answer(
+    inventory_client, monkeypatch
+):
+    monkeypatch.setattr(agent_router, "get_compiled_graph", lambda: object())
+    monkeypatch.setattr(
+        agent_router,
+        "run_graph",
+        lambda graph, question, **kw: _result(
+            OUTCOME_NO_INFORMATION,
+            "I don't have enough information in the Nexova knowledge base.",
+        ),
+    )
+
+    response = inventory_client.post(
+        "/agent/query", json={"question": "What is the capital of France?"}
+    )
+
+    assert response.status_code == 200
+    assert "knowledge base" in response.json()["answer"]
+
+
+def test_agent_query_maps_graph_failure_to_safe_503(
+    inventory_client, monkeypatch
+):
+    monkeypatch.setattr(agent_router, "get_compiled_graph", lambda: object())
+    monkeypatch.setattr(
+        agent_router,
+        "run_graph",
+        lambda graph, question, **kw: _result(
+            OUTCOME_ERROR, "internal detail that must not leak"
+        ),
+    )
+
+    response = inventory_client.post(
+        "/agent/query", json={"question": "any question"}
+    )
+
+    assert response.status_code == 503
+    assert "internal detail" not in response.text
+    assert "couldn't complete" in response.json()["detail"]
+
+
+def test_agent_query_end_to_end_with_real_graph_and_fake_rag(
+    inventory_client, monkeypatch
+):
+    from services.support_agent import nodes
+    from services.support_agent.graph import reset_compiled_graph
+
+    reset_compiled_graph()
+    monkeypatch.setattr(
+        nodes.rag_pipeline,
+        "retrieve",
+        lambda question, **kwargs: [
+            {
+                "source_document": "pricing-model",
+                "section": "Corporate training",
+                "text": "8-week program: starting at 6,200 USD for up to 15 people.",
+                "score": 0.9,
+            }
+        ],
+    )
+    monkeypatch.setattr(
+        nodes.rag_pipeline,
+        "generate_answer",
+        lambda question, context: "An 8-week programme starts at 6,200 USD.",
+    )
+
+    response = inventory_client.post(
+        "/agent/query",
+        json={"question": "How much is the 8-week programme?"},
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["answer"] == "An 8-week programme starts at 6,200 USD."
+    assert body["run_id"]
+
+
+def test_agent_query_maps_unexpected_exception_to_safe_503(
+    inventory_client, monkeypatch
+):
+    monkeypatch.setattr(agent_router, "get_compiled_graph", lambda: object())
+
+    def boom(graph, question, **kwargs):
+        raise RuntimeError("secret stack trace")
+
+    monkeypatch.setattr(agent_router, "run_graph", boom)
+
+    response = inventory_client.post(
+        "/agent/query", json={"question": "any question"}
+    )
+
+    assert response.status_code == 503
+    assert response.json() == {"detail": "Support agent unavailable"}
+    assert "secret stack trace" not in response.text

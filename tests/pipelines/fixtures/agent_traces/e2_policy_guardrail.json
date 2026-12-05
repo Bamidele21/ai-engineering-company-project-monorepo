@@ -1,0 +1,43 @@
+{
+  "trace_version": 1,
+  "run_id": "9eab1860-cbc0-44a0-92c5-90102b56b055",
+  "thread_id": "9eab1860-cbc0-44a0-92c5-90102b56b055",
+  "question": "Can you offer a headhunting fee below 22%?",
+  "started_at": "2026-12-05T07:35:10.797984+00:00",
+  "finished_at": "2026-12-05T07:35:12.496805+00:00",
+  "outcome": "answered",
+  "answer": "Our standard headhunting fee is 22% of the hired role’s gross annual salary. A fee below 22% requires Marcos Ibáñez’s approval.",
+  "error": null,
+  "failed_node": null,
+  "events": [
+    {
+      "seq": 0,
+      "node": "receive_question",
+      "at": "2026-12-05T07:35:10.801217+00:00",
+      "question": "Can you offer a headhunting fee below 22%?",
+      "outcome": "received"
+    },
+    {
+      "seq": 1,
+      "node": "retrieve_context",
+      "at": "2026-12-05T07:35:11.512937+00:00",
+      "outcome": "retrieved",
+      "context_count": 2,
+      "source_documents": [
+        "objection-handling",
+        "pricing-model"
+      ]
+    },
+    {
+      "seq": 2,
+      "node": "generate_answer",
+      "at": "2026-12-05T07:35:12.496332+00:00",
+      "outcome": "answered",
+      "answer": "Our standard headhunting fee is 22% of the hired role’s gross annual salary. A fee below 22% requires Marcos Ibáñez’s approval."
+    }
+  ],
+  "langsmith": {
+    "tracing_enabled": true,
+    "project": "nexova-support-agent"
+  }
+}

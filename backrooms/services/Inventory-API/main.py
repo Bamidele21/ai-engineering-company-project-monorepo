@@ -35,6 +35,12 @@ from schemas import HealthResponse
 from services.incidents.router import router as incidents_router
 from services.knowledge.router import router as knowledge_router
 from services.reporting.router import router as reporting_router
+from services.support_agent.checkpoints import close_checkpointer
+from services.support_agent.graph import (
+	get_compiled_graph,
+	reset_compiled_graph,
+)
+from services.support_agent.router import router as agent_router
 from services.telemetry.router import router as telemetry_router
 
 logger = logging.getLogger("nexova.inventory")
@@ -43,7 +49,14 @@ logger = logging.getLogger("nexova.inventory")
 @asynccontextmanager
 async def lifespan(app: FastAPI):
 	init_inventory_schema()
-	yield
+	# Compile the support-agent graph before serving so a structural error
+	# fails at startup rather than on the first request.
+	get_compiled_graph()
+	try:
+		yield
+	finally:
+		reset_compiled_graph()
+		close_checkpointer()
 
 
 app = FastAPI(title="Nexova Inventory API", lifespan=lifespan)
@@ -70,6 +83,7 @@ app.include_router(telemetry_router)
 app.include_router(reporting_router)
 app.include_router(knowledge_router)
 app.include_router(incidents_router)
+app.include_router(agent_router)
 
 
 @app.exception_handler(Exception)

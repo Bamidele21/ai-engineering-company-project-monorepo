@@ -1,5 +1,67 @@
 # Progress
 
+# LangGraph support agent — Sprint 1: explicit RAG graph, checkpoints, traces, evals (2026-12-05)
+
+Scope changed:
+1. `backrooms/services/support_agent/` (new) — `__init__.py`, `state.py`, `nodes.py`, `graph.py`, `checkpoints.py`, `tracing.py`, `models.py`, `router.py`, `capture.py`, and `tests/` (`fakes.py`, `test_nodes.py`, `test_graph.py`, `test_checkpoints.py`, `test_tracing.py`).
+2. `backrooms/services/support_agent/tests/conftest.py` (new) — in-memory checkpoints and tracing disabled for hermetic tests.
+3. `backrooms/services/Inventory-API/main.py` — mounts `/agent/query`, compiles the graph at startup, closes the checkpointer on shutdown.
+4. `backrooms/services/Inventory-API/tests/test_agent_query.py` (new) — 6 endpoint tests (including a real-graph end-to-end case).
+5. `backrooms/services/Inventory-API/tests/conftest.py` — sets `AGENT_CHECKPOINT_DB=""` and disables LangSmith network tracing for the suite.
+6. `tests/pipelines/test_agent_evals.py` (new) — 8 offline saved-trace eval tests (E1–E4 + schema).
+7. `tests/pipelines/fixtures/agent_traces/*.json` (new) — sanitized live traces for E1–E4.
+8. `docs/langgraph/design.md`, `docs/langgraph/runbook.md`, `docs/langgraph/evidence/*` (new) — design, operating notes, trace exports, and eval output.
+9. `backrooms/services/pyproject.toml` + `uv.lock` + `requirements.txt` — added `langgraph` and `langgraph-checkpoint-sqlite`; `support_agent/tests` added to testpaths and `services.support_agent` to coverage; `requirements.txt` regenerated with the documented `uv export` command.
+10. `.env.example` — documented LangSmith and agent checkpoint/trace variables. `.gitignore` — ignores `backrooms/services/.runtime/`.
+
+What changed:
+1. The graph is a minimal typed state machine (`question`, `context`, `answer`, `outcome`, `error`, `failed_node`) with single-responsibility nodes: `receive_question`, `retrieve_context`, `generate_answer`, plus terminal `invalid_input`, `no_information`, and `safe_error`. Retrieval calls `data.pipelines.rag.retrieve()` exactly once; generation calls `generate_answer(question, context)` with the exact retrieved context. The monolithic `query()` is never used in a node.
+2. Real conditional edges route blank input to `invalid_input` (no retrieval), retrieval failures and generation failures to `safe_error`, and empty retrieval to `no_information` (no generation call). Failing nodes record `failed_node` and a sanitized error.
+3. The graph is compiled at startup via `get_compiled_graph()`. A topology contract (`GraphContractError`) rejects unknown conditional destinations, and `checked_node`/`validate_state_update` reject out-of-schema node updates (`StateContractError`) because LangGraph does not runtime-type-check `TypedDict` state.
+4. Checkpointing is durable via `SqliteSaver` (`AGENT_CHECKPOINT_DB`, default `backrooms/services/.runtime/agent_checkpoints.sqlite`) and in-memory for tests. Tests prove intermediate-state inspection, SQLite close/reopen restart recovery, resume under the same thread id, and thread isolation.
+5. LangSmith is the queryable trace backend. `configure_langsmith()` loads the existing `.env` (read-only), maps the repo's `LANGSMITH_TRACING_V2` to the SDK flags, and defaults the project to `nexova-support-agent`. Because the `.env` also defines `LANGSMITH_AGENT_ID`/`LANGSMITH_AGENT_ENVIRONMENT`, the service removes those two variables from its own process so the SDK does not reject a simultaneous project + agent address. Each run carries `agent_run_id`/`thread_id` metadata. The runner also builds a sanitized ordered JSON export (source documents and counts only; no raw chunk text) used by offline evals.
+6. `POST /agent/query` validates `{question}` (trim/non-blank/≤2000), invokes the compiled graph through `run_graph`, returns `{answer, run_id}`, maps blank input to 422 and graph failures to a generic 503, and mounts beside the unchanged `POST /knowledge/query`.
+7. `capture.py` runs E1–E4 against the real Qdrant/LLM and writes fixtures + evidence. Live answers: E1 "starts at $6,200 USD" for up to 15 people; E2 "requires Marcos Ibáñez's approval" for any fee below 22%; E3 honest `no_information`; E4 invalid-input short-circuit.
+
+Validation performed:
+1. `uv run pytest support_agent/tests Inventory-API/tests -q` from `backrooms/services`: 128 passed (38 new agent/endpoint tests; all Inventory-API regressions green).
+2. `uv run pytest ../../tests/pipelines/test_agent_evals.py -q`: 8 passed (E1–E4 + fixture schema).
+3. `uv run pytest ../../tests/pipelines/test_rag.py ../../tests/pipelines/test_rag_eval.py Inventory-API/tests/test_knowledge_query.py -q`: 48 passed.
+4. Live evidence capture (`PYTHONPATH=".." uv run python -m services.support_agent.capture`) against the real Qdrant collection (15 points, 1024-dim cosine) and 4Geeks LLM produced all four traces.
+5. LangSmith verification: `nexova-support-agent` contains the captured runs (e.g. invalid-input, no-information, and answered traces), all with `agent_run_id` metadata and no errors.
+6. Live `python -m data.eval.eval_rag` from the repository root: Recall@3 = 12/12 = 100% (target 80%).
+7. `git diff --check` passed (only the repository's LF→CRLF notices). No protected path was modified; `.env` was read only.
+
+Remaining risks / notes:
+1. No git operations were performed (developer chose code + tests only): branch/commit/PR, plus the Part 1 trace and eval upload, remain for the developer.
+2. `backrooms/services/requirements.txt` was regenerated, but the backend Docker image has not been rebuilt in this session; rebuild it so the container carries `langgraph`/`langgraph-checkpoint-sqlite`.
+3. LangSmith tracing requires a project address; the service now strips the conflicting `LANGSMITH_AGENT_ID`/`LANGSMITH_AGENT_ENVIRONMENT` from its own process. If a future deployment wants agent-address tracing instead, it should unset the project rather than reintroduce both.
+4. E3 relies on the live corpus returning no above-threshold context for "What is the capital of France?"; the fixture records the actual run.
+5. The SQLite checkpointer is suitable for a single local instance; multi-replica durable storage is a future deployment decision.
+
+# LangGraph two-sprint implementation plan (2026-12-05)
+
+Scope changed:
+1. `LangGraph_Sprint_Plan.md` (new, repository root) — plan based on `Langraph1context.md` and `langraph2context.md`.
+
+What changed:
+1. Sprint 1 plans the existing RAG migration into separate compiled graph nodes, conditional routing, durable checkpoints, queryable traces, a thin agent endpoint, and offline grounded trace evals.
+2. Sprint 2 plans typed authenticated read-only incident lookup, automatic RAG/tool/both routing, a 5.0-second total tool deadline, explicit recovery, additional evals, and optional inventory lookup.
+3. Added sequenced tasks, suggested owners, two-week sprint assumptions, exit gates, proposed files/validation commands, separate PR deliverables, risks, and a requirement traceability matrix.
+4. Accounted for actual repository differences: `setup`/`embed` live in `data/process/rag.py`, service modules live in `backrooms/services`, incident identifiers are UUIDs, and grounding sources are the existing `docs/company-knowledge-base/` documents.
+
+Validation performed:
+1. Reviewed both contexts' implementation, evaluation, and submission checklists against the plan's backlog and traceability matrix.
+2. Checked existing RAG functions, knowledge/incident routers, incident response schema, inventory route references, and pricing/objection-handling facts used in proposed evals.
+3. `git diff --no-index --check -- NUL "LangGraph_Sprint_Plan.md"` passed (only the repository LF-to-CRLF notice).
+4. Documentation-only exemption under `.agents/rules/test-coverage.md` exception #1: no functional behaviour changed, so application tests were not run.
+5. No protected path was edited; the user's existing modifications to both source contexts were preserved.
+
+Remaining risks / notes:
+1. Implementation and all planned runtime validations remain future work; sprint duration assumes backend/AI capacity and QA/reviewer support.
+2. Checkpointer compatibility, credential provisioning, and live trace capture must be confirmed during implementation kickoff.
+3. Pre-existing memory-bank staleness was reported; current LangGraph contexts and source evidence guided the plan.
+
 # Centralized Incident Manager — CSV analyser upgraded to browser incident logging (2026-12-05)
 
 Scope changed:
