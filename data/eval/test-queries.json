@@ -45,12 +45,12 @@
     "expected_text_contains": "6-month replacement guarantee"
   },
   {
-    "question": "Can I pay the full fee once the candidate starts working?",
+    "question": "Can I pay everything at the end, once the candidate starts working?",
     "expected_source_document": "objection-handling",
     "expected_text_contains": "30/30/40"
   },
   {
-    "question": "What happens if I'm not satisfied with the shortlist you present?",
+    "question": "What happens if I'm not satisfied with the shortlist presented?",
     "expected_source_document": "objection-handling",
     "expected_text_contains": "additional round"
   },

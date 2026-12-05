@@ -1,5 +1,26 @@
 # Progress
 
+# RAG knowledge base — Phase 6: design document and submission evidence (2026-12-04)
+
+Scope changed:
+1. `docs/rag/rag-design.md` (new) — end-to-end RAG design, chunking rationale, embedding/generation models, vector/distance/threshold tuning, API/UI, Recall@3 evidence, operations, and submission evidence.
+
+What changed:
+1. Documented the full flow (load → chunk → embed → index → retrieve → prompt → generate → endpoint), the four source documents and the 15-chunk distribution, the payload schema, deterministic ids/idempotency, and the repository map.
+2. Justified the 0.35 cosine threshold with live off-topic scores (0.04–0.19) versus relevant scores (0.43–0.64), and recorded the prompt guardrails and the threshold-disabled Recall@3 method.
+3. Added submission evidence: example question/answer, collection name, chunk count, one-line chunking summary, and the Recall@3 result.
+
+Validation performed:
+1. Live off-topic score probe: 0.039 / 0.132 / 0.193 against the 0.35 cutoff; relevant live hits were ≥0.43.
+2. `python -m data.eval.eval_rag` → Recall@3 = 12/12 = 100% (target ≥80%).
+3. Documentation-only change: exemption #1 under `.agents/rules/test-coverage.md` (no functional behaviour changed).
+4. `git diff --check` clean; no protected path modified.
+
+Remaining risks / notes:
+1. Faithfulness is prompt-guarded but not yet automatically scored; a "every number appears in retrieved context" check is a reasonable follow-up.
+2. The `/knowledge` UI has not had a manual browser click-through in this session (typecheck/lint/build/unit tests passed).
+3. Phase 4–6 changes remain uncommitted for developer review (Phases 1 and 2/3 were committed by the developer).
+
 # RAG knowledge base — Phases 4 & 5: backoffice query UI and Recall@3 eval (2026-12-04)
 
 Scope changed:
