@@ -82,3 +82,26 @@ uv run python scripts/train_sales_forecast.py \
 - **Tests:** `uv run pytest tests/pipelines/test_sales_*.py -q`.
 - **Details:** see `data/pipelines/sales_forecasting/README.md` and
   `docs/sales-forecasting/evaluation.md`.
+
+## `evaluate_sales_forecast.py`
+
+Runs the formal technical evaluation of the trained forecaster: leakage-safe
+growing-window temporal cross-validation (`TimeSeriesSplit`, 5 folds) over the
+2016–2023 training partition, a training-vs-validation learning curve, MAE and
+RMSE across folds (mean ± standard deviation), and an over/under/good-fit
+diagnosis with a specific corrective action.
+
+```bash
+uv sync
+uv run python scripts/evaluate_sales_forecast.py \
+  --data data/raw/nexova_sales.csv \
+  --output data/eval
+```
+
+- **Arguments:** `--data`, `--output` (default `data/eval`), `--folds` (default 5),
+  `--test-size` (default 12), `--no-plot`.
+- **Outputs:** `data/eval/learning_curve.png`, `data/eval/cv_results.json`, and
+  `data/eval/evaluation_report.md`.
+- **Tests:** `uv run pytest tests/pipelines/test_sales_cross_validation.py -q`.
+- **Details:** see `data/pipelines/sales_forecasting/diagnostics.py` and the
+  generated report.

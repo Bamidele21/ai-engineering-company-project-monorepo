@@ -1,5 +1,36 @@
 # Progress
 
+# Nexova sales regression — technical evaluation: temporal CV + learning curve (2026-12-05)
+
+Scope changed:
+1. `data/pipelines/sales_forecasting/diagnostics.py` (new) — leakage-safe `TimeSeriesSplit` cross-validation over the training partition, learning-curve data, fit diagnosis, and Markdown report rendering.
+2. `scripts/evaluate_sales_forecast.py` (new) — required runnable evaluation entry point delegating to `diagnostics.main`.
+3. `data/pipelines/sales_forecasting/train.py` — added `fitted_values()` to `RandomForestForecaster` and `ResidualTrendForecaster` for in-sample training error.
+4. `data/pipelines/sales_forecasting/visualize.py` — added `plot_learning_curve()` (RMSE/MAE panels).
+5. `tests/pipelines/test_sales_cross_validation.py` (new) — 13 tests; extended `tests/pipelines/test_sales_training.py` with 3 `fitted_values` tests.
+6. `scripts/README.md` and `data/pipelines/sales_forecasting/README.md` — evaluation usage/results sections.
+7. `data/eval/` artifacts (new) — `evaluation_report.md`, `cv_results.json`, `learning_curve.png`.
+
+What changed:
+1. `cross_validate_temporal()` runs `TimeSeriesSplit(n_splits=5, test_size=12)` over the 96 training months (2016-01→2023-12) only; the frozen 2024–2025 holdout is never used. Each fold fits on its own training slice and forecasts validation months recursively, so lag/rolling features cannot cross the fold boundary; a test proves mutating validation actuals leaves predictions unchanged.
+2. Reports per-fold and mean ± standard deviation (ddof=1) for MAE/RMSE on training (in-sample) and validation (recursive), plus the validation coefficient of variation as the stability measure.
+3. `diagnose()` applies a pre-registered rule (val/train RMSE gap ≥ 1.5 → overfitting; else train RMSE ≥ 8% of mean revenue → underfitting; else well fitted) and emits a matching, specific corrective action. The generated report includes the MAE-vs-RMSE business justification (RMSE primary because large misses can hide anomalous revenue drops Laura must see).
+4. `run_evaluation()` loads/validates `data/raw/nexova_sales.csv`, writes `cv_results.json`, `learning_curve.png`, and `evaluation_report.md` with checksum, split, and diagnosis.
+
+Validation performed:
+1. `uv run pytest tests/pipelines/test_sales_cross_validation.py -q` → 13 passed.
+2. `uv run pytest tests/pipelines/test_sales_training.py -q` → 15 passed (3 new `fitted_values` tests).
+3. `uv run python scripts/evaluate_sales_forecast.py --data data/raw/nexova_sales.csv --output data/eval` → exit 0: train RMSE 7,926.27 ± 1,773.56 USD, validation RMSE 38,434.44 ± 4,260.79 USD, validation MAE 32,609.32 ± 5,105.73 USD, gap ratio 4.85x → diagnosis **overfitting**. Learning curve confirms the low flat train error vs high non-converging validation error.
+4. Corrective action recorded: reduce RF residual variance (cap `max_depth`, raise `min_samples_leaf`, lower `max_features`) and re-run the same CV; not "add more data" first.
+5. `data/raw/nexova_sales.csv` read only (protected path untouched); no `.env`/`infra/**`/`CONTEXT.md` changes.
+
+Remaining risks / notes:
+1. Training error is in-sample while validation error is multi-step recursive, so part of the 4.85x gap is methodological; the report treats it conservatively and leans on the absolute validation error (4.90% of mean revenue).
+2. Five expanding folds give indicative standard deviations, not tight confidence intervals; only 84 usable months cap the largest fold.
+3. The report embeds a generation timestamp, so re-runs produce identical numbers but a new `generated_at_utc` line.
+4. The `feature/regression-model-eval` branch and commit/PR are left to the developer (no git operations performed in-session).
+5. The evaluation-only corrective-action recommendation was NOT applied to the production config; changing it would require its own CV comparison and approval.
+
 # Nexova sales regression — Random Forest pipeline implemented (2026-12-05)
 
 Scope changed:

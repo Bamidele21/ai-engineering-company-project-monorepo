@@ -105,6 +105,28 @@ def test_residual_trend_forecaster_fits_and_forecasts():
     assert np.isfinite(forecast["prediction"].to_numpy()).all()
 
 
+def test_random_forest_fitted_values_cover_the_usable_rows():
+    frame = make_series_frame("2016-01-01", 60)
+    model = sales_train.RandomForestForecaster(
+        {"n_estimators": 20, "max_depth": 4, "min_samples_leaf": 1, "max_features": 1.0}
+    ).fit(frame)
+    fitted = model.fitted_values(frame)
+    assert len(fitted) == 60 - 12
+    assert fitted.index.equals(frame.index[12:])
+    assert np.isfinite(fitted.to_numpy()).all()
+
+
+def test_residual_trend_fitted_values_cover_the_usable_rows():
+    frame = make_series_frame("2016-01-01", 60)
+    model = sales_train.ResidualTrendForecaster(
+        {"n_estimators": 20, "max_depth": 4, "min_samples_leaf": 1, "max_features": 1.0}
+    ).fit(frame)
+    fitted = model.fitted_values(frame)
+    assert len(fitted) == 60 - 12
+    assert fitted.index.equals(frame.index[12:])
+    assert np.isfinite(fitted.to_numpy()).all()
+
+
 # --------------------------------------------------------------------------- #
 # Leakage tests
 # --------------------------------------------------------------------------- #
@@ -151,6 +173,12 @@ def test_forecasting_before_fitting_is_rejected():
     model = sales_train.RandomForestForecaster({"n_estimators": 5})
     with pytest.raises(sales_train.TrainError, match="fitted"):
         model.forecast(make_series_frame(n=24), 3)
+
+
+def test_fitted_values_before_fitting_is_rejected():
+    model = sales_train.ResidualTrendForecaster({"n_estimators": 5})
+    with pytest.raises(sales_train.TrainError, match="fitted"):
+        model.fitted_values(make_series_frame(n=48))
 
 
 def test_baselines_require_a_full_year_of_history():
