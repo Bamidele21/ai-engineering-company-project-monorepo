@@ -37,3 +37,25 @@ an independent process — it never runs inside the FastAPI app.
 `scripts/nightly-crontab` under supercronic with the cron expression
 `0 3 * * *` (daily 03:00 UTC). Logs stream to
 `docker compose logs nightly-scheduler`.
+
+## `seed_incidents.py`
+
+Seeds the centralized incident manager (`/api/incidents`) from the
+incidents-file-analyzer CSV export. It applies the CIM briefing's
+transformations before insert (status/category maps, `description` → `title`,
+`date` → midnight UTC) and assigns `origin="customer"` and `branch="central"`
+to every seeded row.
+
+```bash
+python scripts/seed_incidents.py            # insert into DATABASE_URL
+python scripts/seed_incidents.py --dry-run  # validate/transform only, no DB
+python scripts/seed_incidents.py path/to.csv
+```
+
+- **Validation:** reuses `packages.shared.incidents`, so invalid rows are never
+  inserted and are printed at the end.
+- **Idempotency:** the CSV `ticket_id` is stored in the internal
+  `incident_seed_refs` table; running the script twice inserts nothing new.
+- **Expected totals:** 96 valid rows → `open 27`, `resolved 56`,
+  `discarded 13`; `technical_failure 49`, `process_error 35`,
+  `client_complaint 12`.

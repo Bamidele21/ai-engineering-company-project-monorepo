@@ -19,6 +19,9 @@ COPY backrooms/services .
 # pipeline package as well. The Compose `./data` bind mount overlays this copy
 # during development; standalone containers still work without it.
 COPY data /app/data
+# Shared Python domain rules (packages.shared) used by the incidents module and
+# the CSV analyzer.
+COPY packages /app/packages
 
 EXPOSE 8000 8001
 

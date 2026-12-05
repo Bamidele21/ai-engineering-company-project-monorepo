@@ -303,3 +303,52 @@ a { color: inherit; text-decoration: none; }
   .inventory-form-actions { align-items: flex-start; flex-direction: column; }
   .inventory-form-actions button { width: 100%; }
 }
+
+/* Centralized incident manager */
+.incident-manager-panel { background: #fff; border: 1px solid var(--incident-line); margin: 22px 0; padding: 25px; }
+.incident-manager-header { align-items: flex-start; border-bottom: 1px solid var(--incident-line); display: flex; justify-content: space-between; padding-bottom: 16px; }
+.incident-manager-header p { color: var(--incident-teal); font-size: 10px; font-weight: 700; letter-spacing: .14em; margin: 0 0 9px; text-transform: uppercase; }
+.incident-manager-header h2 { font-size: 20px; font-weight: 500; letter-spacing: -.03em; margin: 0; }
+.incident-manager-header span { color: var(--incident-muted); display: block; font-size: 11px; line-height: 1.5; margin-top: 7px; max-width: 620px; }
+.incident-form { display: grid; gap: 16px; grid-template-columns: 1fr 1fr; padding-top: 20px; }
+.incident-field { display: flex; flex-direction: column; gap: 6px; }
+.incident-field-wide { grid-column: 1 / -1; }
+.incident-field > span { color: var(--incident-muted); font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+.incident-field input, .incident-field select, .incident-field textarea, .incident-table select { background: #fbfdfc; border: 1px solid var(--incident-line); color: var(--incident-ink); font: inherit; font-size: 12px; padding: 10px 11px; width: 100%; }
+.incident-field input:focus, .incident-field select:focus, .incident-field textarea:focus, .incident-table select:focus { border-color: var(--incident-teal); outline: 2px solid var(--incident-mint); }
+.incident-field textarea { resize: vertical; }
+.incident-field input:disabled, .incident-field select:disabled, .incident-field textarea:disabled { cursor: wait; opacity: .65; }
+.incident-field-highlight { background: var(--incident-mint); border-left: 3px solid var(--incident-teal); padding: 12px; }
+.incident-field-hint { color: var(--incident-teal); font-size: 10px; }
+.incident-field-error { color: #934638; font-size: 10px; font-weight: 600; }
+.incident-form-actions { align-items: center; display: flex; grid-column: 1 / -1; justify-content: space-between; }
+.incident-form-actions > span { color: var(--incident-muted); font-size: 11px; }
+.incident-form-actions button, .incident-list-state button { background: var(--incident-orange); border: 0; color: #fff; cursor: pointer; font-size: 11px; font-weight: 700; letter-spacing: .05em; padding: 12px 15px; text-transform: uppercase; }
+.incident-form-actions button:disabled { cursor: wait; opacity: .6; }
+.incident-list-filters { display: grid; gap: 12px; grid-template-columns: repeat(3, 1fr); padding: 20px 0 16px; }
+.incident-list-state { align-items: center; background: #f7faf9; border: 1px dashed var(--incident-line); color: var(--incident-muted); display: flex; font-size: 12px; gap: 14px; justify-content: space-between; margin: 0; padding: 18px; }
+.incident-table-wrap { overflow-x: auto; }
+.incident-table { border-collapse: collapse; font-size: 12px; width: 100%; }
+.incident-table th { border-bottom: 1px solid var(--incident-line); color: var(--incident-muted); font-size: 10px; font-weight: 700; letter-spacing: .06em; padding: 10px 8px; text-align: left; text-transform: uppercase; }
+.incident-table td { border-bottom: 1px solid #edf1f0; color: var(--incident-ink); padding: 12px 8px; vertical-align: middle; }
+.incident-table td strong { display: block; font-weight: 600; }
+.incident-table td small { color: var(--incident-muted); font-size: 10px; }
+.incident-table select { min-width: 130px; }
+.incident-badge { border-radius: 999px; display: inline-block; font-size: 10px; font-weight: 700; letter-spacing: .04em; padding: 4px 9px; text-transform: uppercase; }
+.incident-badge-open { background: #fff1ed; color: #a9603e; }
+.incident-badge-in_progress { background: #eef4ff; color: #355e9c; }
+.incident-badge-resolved { background: #eaf7ef; color: #167253; }
+.incident-badge-discarded { background: #eef1f1; color: #6f7d7d; }
+.incident-final { color: var(--incident-muted); font-size: 10px; text-transform: uppercase; }
+.incident-summary-cards { display: grid; gap: 18px; grid-template-columns: 1fr 1fr; padding-top: 20px; }
+.incident-summary-card { border: 1px solid var(--incident-line); padding: 22px; }
+.incident-summary-card > header { align-items: center; border-bottom: 1px solid var(--incident-line); display: flex; justify-content: space-between; padding-bottom: 14px; }
+.incident-summary-card h3 { font-size: 15px; font-weight: 500; letter-spacing: -.02em; margin: 0; }
+.incident-summary-card header b { color: var(--incident-teal); font-size: 18px; }
+.incident-meters { display: grid; gap: 13px; padding-top: 16px; }
+.incident-meters > div > span { display: flex; font-size: 11px; justify-content: space-between; margin-bottom: 6px; }
+.incident-meters strong { color: var(--incident-teal); }
+.incident-meters i { background: #edf2f0; display: block; height: 6px; }
+.incident-meters em { background: var(--incident-orange); display: block; height: 100%; }
+@media (max-width: 900px) { .incident-summary-cards { grid-template-columns: 1fr; } }
+@media (max-width: 700px) { .incident-form, .incident-list-filters { grid-template-columns: 1fr; } .incident-form-actions { align-items: flex-start; flex-direction: column; gap: 12px; } .incident-manager-panel { padding: 19px; } }

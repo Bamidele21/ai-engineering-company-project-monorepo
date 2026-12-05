@@ -69,6 +69,8 @@ services:
       - ./backrooms/services:/app/backrooms/services
       # The reporting router imports data.pipelines from the repository root.
       - ./data:/app/data:ro
+      # Shared validation rules imported by services.incidents.
+      - ./packages:/app/packages:ro
     # Same image, different app entrypoint and port.
     # Exec form intentionally avoids `sh -c`: POSIX shells drop environment
     # variables whose names start with a digit (the 4GEEKS_* RAG credentials),
@@ -235,6 +237,8 @@ services:
       - ./backrooms/services:/app/backrooms/services
       # The CSV export endpoint imports scripts.CSV_analyzer from the repo root.
       - ./scripts:/app/scripts:ro
+      # Shared validation rules imported by scripts.CSV_analyzer.analyze.
+      - ./packages:/app/packages:ro
       # Shared staging area with the Celery worker.
       - ./backrooms/services/APIs/uploads:/app/uploads
     command: sh -c "cd /app/backrooms/services/APIs && uvicorn analyzer-api:app --host 0.0.0.0 --port 8002 --reload"

@@ -1,5 +1,39 @@
 # Progress
 
+# Centralized Incident Manager — CSV analyser upgraded to browser incident logging (2026-12-05)
+
+Scope changed:
+1. `packages/shared/incidents.py` (new) plus `packages/__init__.py` and `packages/shared/__init__.py` — the shared source of truth for CSV validation (moved out of the analyzer), manager enums, lifecycle transitions, CSV→model transforms, and zero-filled summary counting.
+2. `scripts/CSV_analyzer/analyze.py` — now imports validation/loading from `packages.shared`; analyzer metrics and console output are unchanged (still 96 valid / 4 invalid).
+3. `backrooms/services/incidents/` (new) — `models.py` (`Incident`, `IncidentSeedRef`), `migrations/001_incidents.sql`, `storage.py`, `schemas.py`, `service.py`, `router.py`.
+4. `scripts/seed_incidents.py` (new) — idempotent CSV seed with `--dry-run` and console reporting of discarded rows.
+5. `Inventory-API/main.py` and `database.py` — mount `/api/incidents`, create the incidents schema on startup, add a generic 500 handler.
+6. `uis/backoffice/lib/incident-manager.ts` + `lib/__tests__/incident-manager.test.ts`, `components/incidents/IncidentForm.tsx` / `IncidentList.tsx` / `IncidentSummary.tsx`, rewritten `app/incidents/page.tsx`, nav label, and manager styles in `globals.css`.
+7. `backrooms/services/Dockerfile` and `docker-compose.yml` — `packages/` is now copied/mounted so the shared module imports inside containers.
+8. Tests: `backrooms/services/incidents/tests/{test_rules,test_incident_seed}.py`, `Inventory-API/tests/test_incidents_api.py`, and the frontend client tests.
+
+What changed:
+1. `/api/incidents` exposes `POST` (400 with field-level messages), `GET` list with status/origin/branch/category filters, `GET /{id}` (404), `PATCH /{id}/status` (lifecycle-enforced), and `GET /summary` (all keys zero-filled). All routes require a Bearer token and unexpected errors return a generic 500 message, never a stack trace.
+2. The seed maps `OPEN/CLOSED/DISCARDED → open/resolved/discarded` and `TECHNICAL/ACCESS → technical_failure`, `BILLING/HR_QUERY → process_error`, `COMPLAINT → client_complaint`; every row gets `origin=customer`, `branch=central`, and a midnight-UTC `created_at`. The CSV `ticket_id` lives in `incident_seed_refs` so reruns are idempotent while the Incident model stays exactly as briefed.
+3. The UI provides the registration form (branch always required and highlighted when `origin=branch`, loading/disabled submit, field-level API errors, clear + confirmation), the list (filters, loading/error/retry/empty states, optimistic status update that reverts on failure), and the summary panel (independent loading/error/retry).
+
+Validation performed:
+1. `python -m pytest -q` from `backrooms/services`: 328 passed (37 new incident tests, full suite).
+2. `npx jest --runInBand` from the repo root: 150 passed across 18 suites (17 new client tests).
+3. `npx tsc --noEmit -p uis/backoffice/tsconfig.json` clean; `npm run lint` in `uis/backoffice` clean.
+4. `python scripts/seed_incidents.py --dry-run`: 100 rows, 96 inserted, 4 invalid reported (NXV-000017/43/86/90).
+5. `docker compose config -q` passed.
+6. Seed totals asserted in tests: status `open 27 / resolved 56 / discarded 13`; category `technical_failure 49 / process_error 35 / client_complaint 12`.
+7. Live Supabase run: the Postgres migration applied and the seed inserted 96 incidents; an immediate second run inserted 0 and skipped 96 (idempotent), and `get_summary` returned the exact briefing totals (`open 27 / resolved 56 / discarded 13`, `technical_failure 49 / process_error 35 / client_complaint 12`, origin customer 96, branch central 96).
+8. Docker images rebuilt for `suppliers-api`, `inventory-api`, `celery-worker`, and `analyzer-api`; `/app/packages/shared` is present and `packages.shared.incidents` imports inside the container, `/` returns 200, and `GET /api/incidents/summary` returns 401 (router mounted + auth enforced). The `ui` container was restarted and `/incidents` compiled and returned 200.
+
+Remaining risks / notes:
+1. RESOLVED — the incident migration and CSV seed were executed against the live Supabase database in-session and verified; no manual seed step remains.
+2. The old CSV-upload analyser UI is retired from `/incidents`; `analyzer-api`, `lib/incidents.ts`, and `IncidentReadout.tsx` remain in the tree (dormant) and their tests still pass.
+3. No bilingual form copy was added because the backoffice has no i18n layer; the briefing's bilingual clause only applies if one exists.
+4. RESOLVED — the backend images carry `packages/` and were rebuilt; `celery-worker`/`analyzer-api` images were rebuilt but those services were not running, so they were left stopped.
+5. No protected path was modified (no `CONTEXT.md`, `.env`, `infra/**`, `data/raw/**`, `internal/**`, or `mcps/**`).
+
 # RAG knowledge base — fix: container dropped 4GEEKS_* env vars (2026-12-04)
 
 Symptom: the backoffice `/knowledge` page returned `503 Knowledge base unavailable`, even though host-side RAG queries and the Qdrant collection were healthy.

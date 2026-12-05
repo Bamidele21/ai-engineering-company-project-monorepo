@@ -1,90 +1,29 @@
-"""Analyze Nexova support incident exports without exposing customer data."""
+"""Analyze Nexova support incident exports without exposing customer data.
+
+Validation and CSV loading are shared with the centralized incident manager;
+this module keeps only the analyzer-specific metrics and console reporting.
+"""
 
 import csv
-import re
 import sys
 from collections import Counter
 from pathlib import Path
 from typing import Dict, Iterable, List, Sequence, Tuple
 
+# Allow running ``python scripts/CSV_analyzer/analyze.py`` from any directory:
+# the shared package lives at the repository root.
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(_REPO_ROOT) not in sys.path:
+	sys.path.insert(0, str(_REPO_ROOT))
 
-VALID_CATEGORIES = ("TECHNICAL", "BILLING", "ACCESS", "HR_QUERY", "COMPLAINT")
-VALID_STATUSES = ("OPEN", "CLOSED", "DISCARDED")
-AGENT_ID_PATTERN = re.compile(r"^AGT-\d{2}$")
-
-INVALID_LABELS = {
-	"missing_client_company": "Missing client_company",
-	"invalid_category": "Invalid or missing category",
-	"invalid_email": "Invalid or missing email",
-	"closed_without_score": "Closed ticket, no score",
-	"invalid_description": "Invalid or missing description",
-	"invalid_agent_id": "Invalid or missing agent_id",
-	"invalid_satisfaction_score": "Satisfaction score out of range",
-}
-
-
-def clean(value: object) -> str:
-	"""Return a trimmed string while tolerating missing CSV values."""
-	return str(value or "").strip()
-
-
-def validate_record(record: Dict[str, str]) -> List[str]:
-	"""Return rule keys for a record that is invalid or incomplete."""
-	errors: List[str] = []
-	if not clean(record.get("client_company")):
-		errors.append("missing_client_company")
-
-	if clean(record.get("category")) not in VALID_CATEGORIES:
-		errors.append("invalid_category")
-
-	if len(clean(record.get("description"))) < 5:
-		errors.append("invalid_description")
-
-	if not AGENT_ID_PATTERN.fullmatch(clean(record.get("agent_id"))):
-		errors.append("invalid_agent_id")
-
-	if "@" not in clean(record.get("customer_email")):
-		errors.append("invalid_email")
-
-	status = clean(record.get("status"))
-	score_text = clean(record.get("satisfaction_score"))
-	if status == "CLOSED" and not score_text:
-		errors.append("closed_without_score")
-	elif score_text:
-		try:
-			score = int(score_text)
-		except ValueError:
-			errors.append("invalid_satisfaction_score")
-		else:
-			if not 1 <= score <= 5:
-				errors.append("invalid_satisfaction_score")
-
-	return errors
-
-
-def load_records(path: Path) -> List[Dict[str, str]]:
-	"""Load incident records from a UTF-8, comma-separated CSV file."""
-	with path.open("r", encoding="utf-8-sig", newline="") as source:
-		reader = csv.DictReader(source)
-		if reader.fieldnames is None:
-			raise ValueError("The CSV file does not contain a header row.")
-
-		required_fields = {
-			"ticket_id",
-			"date",
-			"client_company",
-			"category",
-			"description",
-			"agent_id",
-			"status",
-			"customer_email",
-			"satisfaction_score",
-		}
-		missing_fields = sorted(required_fields - set(reader.fieldnames))
-		if missing_fields:
-			raise ValueError("Missing required CSV columns: " + ", ".join(missing_fields))
-
-		return [dict(record) for record in reader]
+from packages.shared.incidents import (  # noqa: E402
+	INVALID_LABELS,
+	VALID_CATEGORIES,
+	VALID_STATUSES,
+	clean,
+	load_records,
+	validate_record,
+)
 
 
 def parse_score(record: Dict[str, str]) -> int | None:
