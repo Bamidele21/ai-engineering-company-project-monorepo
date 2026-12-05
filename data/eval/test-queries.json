@@ -1,0 +1,62 @@
+[
+  {
+    "question": "How much does an 8-week training program cost?",
+    "expected_source_document": "pricing-model",
+    "expected_text_contains": "6,200"
+  },
+  {
+    "question": "What is the standard fee for executive headhunting?",
+    "expected_source_document": "pricing-model",
+    "expected_text_contains": "22%"
+  },
+  {
+    "question": "How much does customer support outsourcing cost per agent?",
+    "expected_source_document": "pricing-model",
+    "expected_text_contains": "1,800"
+  },
+  {
+    "question": "What are the three business lines Nexova offers?",
+    "expected_source_document": "service-lines",
+    "expected_text_contains": "three business lines"
+  },
+  {
+    "question": "What is the minimum team size for outsourced customer support?",
+    "expected_source_document": "service-lines",
+    "expected_text_contains": "5 agents"
+  },
+  {
+    "question": "What is included in a corporate training program?",
+    "expected_source_document": "service-lines",
+    "expected_text_contains": "initial diagnostic"
+  },
+  {
+    "question": "What is the average delivery time for an executive-level search?",
+    "expected_source_document": "hiring-process-sla",
+    "expected_text_contains": "8 weeks"
+  },
+  {
+    "question": "Who should a consultant escalate to if an executive search stalls after four weeks?",
+    "expected_source_document": "hiring-process-sla",
+    "expected_text_contains": "Javier Almeida"
+  },
+  {
+    "question": "22% seems expensive compared to other firms.",
+    "expected_source_document": "objection-handling",
+    "expected_text_contains": "6-month replacement guarantee"
+  },
+  {
+    "question": "Can I pay the full fee once the candidate starts working?",
+    "expected_source_document": "objection-handling",
+    "expected_text_contains": "30/30/40"
+  },
+  {
+    "question": "What happens if I'm not satisfied with the shortlist you present?",
+    "expected_source_document": "objection-handling",
+    "expected_text_contains": "additional round"
+  },
+  {
+    "question": "Do you work with companies that are direct competitors of mine?",
+    "expected_source_document": "objection-handling",
+    "expected_text_contains": "transparency"
+  }
+]

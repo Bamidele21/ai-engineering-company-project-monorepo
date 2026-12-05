@@ -1,5 +1,35 @@
 # Progress
 
+# RAG knowledge base — Phases 4 & 5: backoffice query UI and Recall@3 eval (2026-12-04)
+
+Scope changed:
+1. `uis/backoffice/app/knowledge/page.tsx` (new) — `/knowledge` query interface (question textarea, example prompts, loading/error/answer states).
+2. `uis/backoffice/lib/knowledge.ts` (new) — typed `askKnowledgeBase()` client (POST `/knowledge/query`, validates `{answer}`, never surfaces chunks or scores).
+3. `uis/backoffice/lib/__tests__/knowledge.test.ts` (new) — 7 client tests.
+4. `uis/backoffice/components/backoffice/BackofficeShell.tsx` — Knowledge base nav entry (07).
+5. `uis/backoffice/app/globals.css` — knowledge form/answer styles reusing the existing design tokens.
+6. `data/eval/test-queries.json` (new) — 12 questions covering all four documents, including four real objections.
+7. `data/eval/eval_rag.py` (new) and `data/eval/__init__.py` — Recall@3 harness (unfiltered ranking, 80% target, exit code 1 on miss).
+8. `tests/pipelines/test_rag_eval.py` (new) — 12 tests (query-set integrity, relevance matching including line-wrapped phrases, recall math, CLI exit codes).
+
+What changed:
+1. The UI posts the trimmed question to the Inventory API knowledge endpoint through `authorizedFetch`, shows a consulting state, surfaces API errors with `role="alert"`, and renders only the generated answer plus the asked question. Retrieval chunks and similarity scores are never displayed.
+2. The client rejects blank questions locally, validates the `{answer}` shape, and trims the answer. It reuses the backoffice shell/design system (which is light-only by design, so no separate dark theme was invented).
+3. The Recall@3 evaluation retrieves the top 3 with the similarity threshold disabled (`min_score=-1.0`) to measure ranking quality, then requires the expected source and phrase in a hit. Phrase matching normalises whitespace because the Markdown corpus line-wraps mid-phrase.
+
+Validation performed:
+1. `npx jest uis/backoffice` → 116 passed across 14 suites (7 new knowledge client tests).
+2. `npx tsc --noEmit -p uis/backoffice/tsconfig.json` → clean; `npm run lint` → clean.
+3. `npm run build` in `uis/backoffice` → passed; `/knowledge` appears among the 17 generated routes.
+4. `pytest tests/pipelines/test_rag.py tests/pipelines/test_rag_eval.py` → 43 passed; backend `test_knowledge_query.py` → 5 passed.
+5. Live `python -m data.eval.eval_rag` → Recall@3 = 12/12 = 100% (target 80%). The two initial "misses" were substring artefacts from source line-wrapping, not ranking failures; whitespace normalisation fixed the matcher.
+
+Remaining risks / notes:
+1. The UI was typechecked, linted, built, and its data client unit-tested; a manual browser click-through was not performed in this session (it needs the dev stack plus login).
+2. The eval measures ranking only; threshold behaviour is validated separately (off-topic questions return no context, so the model refuses).
+3. `test-queries.json` is Nexova-specific and should grow with the corpus.
+4. Re-run the eval after any chunking, embedding-model, or threshold change.
+
 # RAG knowledge base — Phases 2 & 3: retrieval, generation, query endpoint (2026-12-04)
 
 Scope changed:

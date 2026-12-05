@@ -22,6 +22,7 @@ const NAV_ITEMS: NavItem[] = [
   },
   { href: "/telemetry", label: "Telemetry", icon: "05", match: "/telemetry" },
   { href: "/reporting", label: "Reporting", icon: "06", match: "/reporting" },
+  { href: "/knowledge", label: "Knowledge base", icon: "07", match: "/knowledge" },
 ];
 
 function isActive(pathname: string, match: string): boolean {
