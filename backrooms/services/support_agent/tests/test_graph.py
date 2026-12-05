@@ -30,6 +30,8 @@ from services.support_agent.state import (
     OUTCOME_ERROR,
     OUTCOME_INCIDENT_FOUND,
     OUTCOME_INVALID_INPUT,
+    OUTCOME_INVENTORY_FALLBACK,
+    OUTCOME_INVENTORY_FOUND,
     OUTCOME_NO_INFORMATION,
     OUTCOME_TOOL_FALLBACK,
     StateContractError,
@@ -40,6 +42,12 @@ from services.support_agent.tools.incidents import (
     TOOL_TIMEOUT,
     IncidentLookupResult,
     IncidentQuery,
+)
+from services.support_agent.tools.inventory import (
+    TOOL_FOUND as INVENTORY_FOUND,
+    TOOL_TIMEOUT as INVENTORY_TIMEOUT,
+    InventoryLookupResult,
+    InventoryQuery,
 )
 from services.support_agent.tracing import run_graph
 
@@ -165,6 +173,8 @@ def _patch_route(
     filters=None,
     policy="policy?",
     incident=None,
+    source_plan=None,
+    inventory=None,
 ):
     decision = RouteDecision(
         route=route,
@@ -174,6 +184,9 @@ def _patch_route(
         policy_question=policy,
         incident_question=incident or f"status of {incident_id}?",
         reason="test",
+        source_plan=tuple(source_plan or ()),
+        inventory_query=InventoryQuery.from_mapping(inventory or {}),
+        inventory_question="inventory?",
     )
     monkeypatch.setattr(routing, "classify_request", lambda question: decision)
     return decision
@@ -193,6 +206,23 @@ def _found(*records):
             },
         )
     return IncidentLookupResult(TOOL_FOUND, list(records))
+
+
+def _found_inventory(*records):
+    if not records:
+        records = (
+            {
+                "id": "3",
+                "name": "Ergonomic mouse",
+                "sku": "NXV-PER-001",
+                "category": "onboarding_equipment",
+                "office": "Valencia",
+                "programme_id": 3,
+                "min_stock": 10,
+                "current_stock": 30,
+            },
+        )
+    return InventoryLookupResult(INVENTORY_FOUND, list(records))
 
 
 def _trace_nodes(result) -> list[str]:
@@ -337,3 +367,153 @@ def test_incident_timeout_never_fabricates_status(monkeypatch):
     assert result.trace["sources"] == ["incident"]
     assert "couldn't confirm" in result.answer
     assert "open" not in result.answer.lower()
+
+
+def test_inventory_only_skips_rag_and_incident(monkeypatch):
+    _patch_route(
+        monkeypatch,
+        routing.ROUTE_INVENTORY,
+        source_plan=[routing.SOURCE_INVENTORY],
+        inventory={"name": "Ergonomic mouse"},
+    )
+    monkeypatch.setattr(
+        nodes.inventory_tool, "lookup_inventory", lambda query: _found_inventory()
+    )
+
+    def forbidden(*args, **kwargs):  # pragma: no cover
+        raise AssertionError("only the inventory tool may run")
+
+    monkeypatch.setattr(nodes.rag_pipeline, "retrieve", forbidden)
+    monkeypatch.setattr(nodes.rag_pipeline, "generate_answer", forbidden)
+    monkeypatch.setattr(nodes.incident_tool, "lookup_incident", forbidden)
+
+    result = run_graph(build_graph(checkpointer=MemorySaver()), "stock?")
+
+    nodes_run = _trace_nodes(result)
+    assert nodes_run == [
+        "receive_question",
+        "classify_request",
+        "lookup_inventory",
+        "render_inventory",
+    ]
+    assert result.trace["sources"] == ["inventory"]
+    assert result.outcome == OUTCOME_INVENTORY_FOUND
+    assert "30" in result.answer
+
+
+def test_rag_inventory_runs_rag_before_inventory(monkeypatch):
+    _patch_route(
+        monkeypatch,
+        routing.ROUTE_RAG_INVENTORY,
+        source_plan=[routing.SOURCE_RAG, routing.SOURCE_INVENTORY],
+        inventory={"name": "Ergonomic mouse"},
+    )
+    monkeypatch.setattr(nodes.rag_pipeline, "retrieve", make_retrieve())
+    monkeypatch.setattr(
+        nodes.rag_pipeline,
+        "generate_answer",
+        make_generate("The minimum support outsourcing contract is 6 months."),
+    )
+    monkeypatch.setattr(
+        nodes.inventory_tool, "lookup_inventory", lambda query: _found_inventory()
+    )
+
+    result = run_graph(build_graph(checkpointer=MemorySaver()), "policy + stock?")
+
+    nodes_run = _trace_nodes(result)
+    assert nodes_run.index("retrieve_context") < nodes_run.index("lookup_inventory")
+    assert "lookup_incident" not in nodes_run
+    assert result.trace["sources"] == ["rag", "inventory"]
+    assert result.outcome == OUTCOME_COMPOSED
+    assert "6 months" in result.answer
+    assert "30" in result.answer
+
+
+def test_incident_inventory_runs_both_tools_in_order(monkeypatch):
+    _patch_route(
+        monkeypatch,
+        routing.ROUTE_INCIDENT_INVENTORY,
+        source_plan=[routing.SOURCE_INCIDENT, routing.SOURCE_INVENTORY],
+        incident_id=UUID,
+        inventory={"name": "Ergonomic mouse"},
+    )
+    monkeypatch.setattr(
+        nodes.incident_tool, "lookup_incident", lambda query: _found()
+    )
+    monkeypatch.setattr(
+        nodes.inventory_tool, "lookup_inventory", lambda query: _found_inventory()
+    )
+
+    def forbidden(*args, **kwargs):  # pragma: no cover
+        raise AssertionError("RAG must not run for a two-tool question")
+
+    monkeypatch.setattr(nodes.rag_pipeline, "retrieve", forbidden)
+    monkeypatch.setattr(nodes.rag_pipeline, "generate_answer", forbidden)
+
+    result = run_graph(build_graph(checkpointer=MemorySaver()), "ticket + stock?")
+
+    nodes_run = _trace_nodes(result)
+    assert nodes_run.index("lookup_incident") < nodes_run.index("lookup_inventory")
+    assert "retrieve_context" not in nodes_run
+    assert result.trace["sources"] == ["incident", "inventory"]
+    assert result.outcome == OUTCOME_COMPOSED
+    assert "open" in result.answer
+    assert "30" in result.answer
+
+
+def test_all_three_sources_run_in_order(monkeypatch):
+    _patch_route(
+        monkeypatch,
+        routing.ROUTE_ALL,
+        source_plan=[
+            routing.SOURCE_RAG,
+            routing.SOURCE_INCIDENT,
+            routing.SOURCE_INVENTORY,
+        ],
+        incident_id=UUID,
+        inventory={"name": "Ergonomic mouse"},
+    )
+    monkeypatch.setattr(nodes.rag_pipeline, "retrieve", make_retrieve())
+    monkeypatch.setattr(
+        nodes.rag_pipeline,
+        "generate_answer",
+        make_generate("The minimum support outsourcing contract is 6 months."),
+    )
+    monkeypatch.setattr(
+        nodes.incident_tool, "lookup_incident", lambda query: _found()
+    )
+    monkeypatch.setattr(
+        nodes.inventory_tool, "lookup_inventory", lambda query: _found_inventory()
+    )
+
+    result = run_graph(build_graph(checkpointer=MemorySaver()), "all three?")
+
+    nodes_run = _trace_nodes(result)
+    assert nodes_run.index("retrieve_context") < nodes_run.index("lookup_incident")
+    assert nodes_run.index("lookup_incident") < nodes_run.index("lookup_inventory")
+    assert result.trace["sources"] == ["rag", "incident", "inventory"]
+    assert result.outcome == OUTCOME_COMPOSED
+    assert "6 months" in result.answer
+    assert "open" in result.answer
+    assert "30" in result.answer
+
+
+def test_inventory_timeout_single_uses_honest_fallback(monkeypatch):
+    _patch_route(
+        monkeypatch,
+        routing.ROUTE_INVENTORY,
+        source_plan=[routing.SOURCE_INVENTORY],
+        inventory={"name": "Ergonomic mouse"},
+    )
+    monkeypatch.setattr(
+        nodes.inventory_tool,
+        "lookup_inventory",
+        lambda query: InventoryLookupResult(INVENTORY_TIMEOUT, error="deadline"),
+    )
+
+    result = run_graph(build_graph(checkpointer=MemorySaver()), "stock?")
+
+    assert result.outcome == OUTCOME_INVENTORY_FALLBACK
+    assert result.trace["sources"] == ["inventory"]
+    assert "couldn't confirm stock" in result.answer
+    assert "units" not in result.answer.lower()

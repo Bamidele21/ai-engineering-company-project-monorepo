@@ -1,5 +1,38 @@
 # Progress
 
+# LangGraph support agent — Sprint 2 stretch: inventory lookup (2026-12-05)
+
+Scope changed:
+1. `backrooms/services/support_agent/tools/inventory.py` (new) — typed read-only inventory adapter over the real inventory manager (`models.Asset` + `routers.inventory` read helpers), discriminated result, independent 5.0s deadline, injectable reader.
+2. `support_agent/routing.py` — generalised to an ordered source plan (`rag`/`incident`/`inventory` and combinations) with derived labels; added product extraction, stock heuristic, inventory filtering when a tool lacks arguments, and a guard so a spurious LLM clarification on a general question falls back to RAG.
+3. `support_agent/state.py`, `nodes.py`, `graph.py` — added `source_plan`/`inventory_query`/`inventory_question`/`inventory_result`, `lookup_inventory`/`render_inventory`/`inventory_fallback`, ordered multi-source routing, and three-source composition with low-stock flagging.
+4. `support_agent/tracing.py` — schema v2 also records `source_plan`, sanitized `inventory_query`/`inventory_result`; product records are safe metadata.
+5. `support_agent/capture.py` — captures E10–E13 (real in-stock product, real low-stock product, controlled inventory timeout, rag+inventory).
+6. Tests: `test_tools_inventory.py`, `test_nodes_inventory.py`, extended `test_routing.py`/`test_graph.py`/`test_tracing.py`, and an inventory end-to-end endpoint test.
+7. `tests/pipelines/test_agent_evals.py` + fixtures `e10`–`e13`; eval output regenerated.
+8. `docs/langgraph/design.md`, `docs/langgraph/runbook.md`, `.env.example` (`AGENT_INVENTORY_TIMEOUT_SECONDS`), and this entry.
+
+What changed:
+1. The agent now decides from the question whether it needs RAG, incident data, inventory data, or any ordered combination. `[rag, inventory]`, `[incident, inventory]`, and `[rag, incident, inventory]` all run in canonical order and compose one answer.
+2. The inventory tool reads the real inventory manager in-process, is strictly read-only, matches by name substring/SKU/category/office, and flags stock at/below the minimum (or out of stock). Failures never invent a quantity.
+3. A tool requested without valid arguments is dropped; if nothing remains (with genuine ticket/product intent) the agent clarifies. A general question whose LLM routing comes back empty now falls back to RAG instead of a spurious clarification (re-captured E3 as `no_information`).
+4. `/agent/query` remains bearer-protected; the tools are single-responsibility and recorded separately in the trace.
+
+Validation performed:
+1. `uv run pytest support_agent/tests Inventory-API/tests/test_agent_query.py -q`: 163 passed.
+2. `uv run pytest ../../tests/pipelines/test_agent_evals.py -q`: 26 passed (E1–E13 + schema); output in `docs/langgraph/evidence/eval-output-sprint2.txt`.
+3. `uv run pytest ../../tests/pipelines/test_rag.py ../../tests/pipelines/test_rag_eval.py Inventory-API/tests/test_knowledge_query.py -q`: 48 passed.
+4. `uv run pytest incidents/tests Inventory-API/tests/test_incidents_api.py Inventory-API/tests/test_inventory.py -q`: 51 passed.
+5. Full `uv run pytest -q` from `backrooms/services`: 491 passed.
+6. Live capture `PYTHONPATH=".." uv run python -m services.support_agent.capture`: E10 Ergonomic mouse → 30 units/min 10; E11 A4 paper ream → 9 units flagged at/below minimum 10; E12 controlled timeout → honest fallback; E13 rag+inventory → 6-month contract + 30 units. E1–E9 re-captured with the generalized routing.
+7. Tests cover happy/edge/failure for the tool, routing combinations, node composition, graph ordering, tracing sanitization, and the endpoint; docs/config changes are the documented non-functional exception.
+
+Remaining risks / notes:
+1. LLM routing is probabilistic; strict validation + deterministic fallback and the empty-plan guard keep it honest.
+2. Product matching is fuzzy; empty results are reported honestly rather than guessed.
+3. In-process readers bypass transport auth, but `/agent/query` is the bearer-protected boundary; daemon-thread deadlines bound the caller's wait, not in-flight work.
+4. No git operations were performed (branch/commit/PR left to the developer); no protected path was modified (`.env` read only).
+
 # LangGraph support agent — Sprint 2: live incident tool, auto-routing, recovery (2026-12-05)
 
 Scope changed:

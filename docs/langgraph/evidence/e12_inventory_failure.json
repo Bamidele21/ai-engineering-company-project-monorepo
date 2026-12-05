@@ -1,0 +1,98 @@
+{
+  "trace_version": 2,
+  "run_id": "41165320-09a2-4b35-9a91-dfe1b6d1514e",
+  "thread_id": "41165320-09a2-4b35-9a91-dfe1b6d1514e",
+  "question": "Do we have stock of the Ergonomic mouse?",
+  "started_at": "2026-12-05T16:06:42.977589+00:00",
+  "finished_at": "2026-12-05T16:06:45.199392+00:00",
+  "outcome": "inventory_fallback",
+  "answer": "I couldn't confirm stock right now. The inventory service did not return a usable result, so I won't guess a quantity. Please try again in a moment or check the inventory manager directly.",
+  "error": "deadline exceeded after 0.1s",
+  "failed_node": "lookup_inventory",
+  "route": "inventory",
+  "source_plan": [
+    "inventory"
+  ],
+  "sources": [
+    "inventory"
+  ],
+  "incident_query": {
+    "incident_id": null,
+    "filters": {}
+  },
+  "inventory_query": {
+    "product_id": null,
+    "name": "Ergonomic mouse",
+    "sku": null,
+    "category": null,
+    "office": null
+  },
+  "tool_result": null,
+  "inventory_result": {
+    "outcome": "timeout",
+    "count": 0,
+    "records": [],
+    "error": "deadline exceeded after 0.1s"
+  },
+  "events": [
+    {
+      "seq": 0,
+      "node": "receive_question",
+      "at": "2026-12-05T16:06:42.981198+00:00",
+      "question": "Do we have stock of the Ergonomic mouse?",
+      "outcome": "received"
+    },
+    {
+      "seq": 1,
+      "node": "classify_request",
+      "at": "2026-12-05T16:06:45.132261+00:00",
+      "route": "inventory",
+      "source_plan": [
+        "inventory"
+      ],
+      "policy_question": "Do we have stock of the Ergonomic mouse?",
+      "incident_question": "Do we have stock of the Ergonomic mouse?",
+      "inventory_question": "Do we have stock of the Ergonomic mouse?",
+      "outcome": "classified",
+      "incident_query": {
+        "incident_id": null,
+        "filters": {}
+      },
+      "inventory_query": {
+        "product_id": null,
+        "name": "Ergonomic mouse",
+        "sku": null,
+        "category": null,
+        "office": null
+      }
+    },
+    {
+      "seq": 2,
+      "node": "lookup_inventory",
+      "at": "2026-12-05T16:06:45.194799+00:00",
+      "outcome": "inventory_fallback",
+      "error": "deadline exceeded after 0.1s",
+      "failed_node": "lookup_inventory",
+      "inventory_result": {
+        "outcome": "timeout",
+        "count": 0,
+        "records": [],
+        "error": "deadline exceeded after 0.1s"
+      },
+      "sources": [
+        "inventory"
+      ]
+    },
+    {
+      "seq": 3,
+      "node": "inventory_fallback",
+      "at": "2026-12-05T16:06:45.197577+00:00",
+      "outcome": "inventory_fallback",
+      "answer": "I couldn't confirm stock right now. The inventory service did not return a usable result, so I won't guess a quantity. Please try again in a moment or check the inventory manager directly."
+    }
+  ],
+  "langsmith": {
+    "tracing_enabled": true,
+    "project": "nexova-support-agent"
+  }
+}

@@ -1,15 +1,17 @@
-"""Automatic source selection for the support agent (Sprint 2).
+"""Automatic source selection for the support agent.
 
-The classifier decides, from the question alone, whether the agent needs the
-documentation (RAG), the live incident tool, both, or a clarification. It
-returns a *structured, validated* decision, never hidden model reasoning:
+The classifier decides, from the question alone, which sources are needed:
+documentation (``rag``), the live incident tool (``incident``), the live
+inventory tool (``inventory``), any ordered combination, or a clarification. It
+returns a *structured, validated* plan, never hidden model reasoning:
 
 1. Ask the configured generation LLM for strict JSON.
 2. Validate every field; a malformed or unsupported answer is discarded.
 3. Fall back to deterministic UUID/keyword rules.
-4. Default to clarification when a ticket is referenced without a valid UUID.
+4. Drop a tool that was requested without valid arguments; if nothing remains,
+   ask for a clarification.
 
-The classifier never fabricates an incident identifier.
+The classifier never fabricates an incident identifier or product.
 """
 
 from __future__ import annotations
@@ -17,16 +19,51 @@ from __future__ import annotations
 import json
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from .tools.incidents import IncidentQuery
+from .tools.inventory import InventoryQuery
 
+SOURCE_RAG = "rag"
+SOURCE_INCIDENT = "incident"
+SOURCE_INVENTORY = "inventory"
+SOURCE_ORDER = (SOURCE_RAG, SOURCE_INCIDENT, SOURCE_INVENTORY)
+
+# Derived route labels. Existing labels (rag/incident/both/clarify) are kept so
+# traces and earlier evals stay stable; combinations get explicit labels.
 ROUTE_RAG = "rag"
 ROUTE_INCIDENT = "incident"
+ROUTE_INVENTORY = "inventory"
 ROUTE_BOTH = "both"
+ROUTE_RAG_INVENTORY = "rag+inventory"
+ROUTE_INCIDENT_INVENTORY = "incident+inventory"
+ROUTE_ALL = "all"
 ROUTE_CLARIFY = "clarify"
-ROUTES = frozenset({ROUTE_RAG, ROUTE_INCIDENT, ROUTE_BOTH, ROUTE_CLARIFY})
+
+ROUTES = frozenset(
+    {
+        ROUTE_RAG,
+        ROUTE_INCIDENT,
+        ROUTE_INVENTORY,
+        ROUTE_BOTH,
+        ROUTE_RAG_INVENTORY,
+        ROUTE_INCIDENT_INVENTORY,
+        ROUTE_ALL,
+        ROUTE_CLARIFY,
+    }
+)
+
+ROUTE_SOURCES: dict[str, tuple[str, ...]] = {
+    ROUTE_RAG: (SOURCE_RAG,),
+    ROUTE_INCIDENT: (SOURCE_INCIDENT,),
+    ROUTE_INVENTORY: (SOURCE_INVENTORY,),
+    ROUTE_BOTH: (SOURCE_RAG, SOURCE_INCIDENT),
+    ROUTE_RAG_INVENTORY: (SOURCE_RAG, SOURCE_INVENTORY),
+    ROUTE_INCIDENT_INVENTORY: (SOURCE_INCIDENT, SOURCE_INVENTORY),
+    ROUTE_ALL: (SOURCE_RAG, SOURCE_INCIDENT, SOURCE_INVENTORY),
+    ROUTE_CLARIFY: (),
+}
 
 ROUTING_LLM_DISABLED_ENV = "AGENT_ROUTING_LLM_DISABLED"
 
@@ -73,40 +110,79 @@ _TICKET_KEYWORDS = (
     "current status",
     "logged",
     "opened",
-    "resolved",
     "discarded",
     "in progress",
+)
+
+_INVENTORY_KEYWORDS = (
+    "stock",
+    "inventory",
+    "in stock",
+    "out of stock",
+    "do we have",
+    "available",
+    "availability",
+    "quantity on hand",
+    "units left",
+    "reorder",
+    "supplies",
+)
+
+# Intent that justifies a clarification when a tool was requested without a
+# valid identifier/product. Deliberately narrower than the keyword lists above:
+# a general "how many ..." question must fall back to RAG, not clarify.
+_TOOL_INTENT_KEYWORDS = _TICKET_KEYWORDS + (
+    "stock",
+    "inventory",
+    "in stock",
+    "out of stock",
+    "do we have",
+    "available",
+    "availability",
+    "quantity on hand",
+    "units left",
+    "reorder",
+    "supplies",
 )
 
 SYSTEM_PROMPT = (
     "You are the routing component of the Nexova support agent. Decide which "
     "source(s) answer the user's question.\n\n"
-    "Routes:\n"
+    "Sources (return them in this order: rag, incident, inventory):\n"
     "- rag: stable company knowledge (policies, pricing, training, SLA, "
-    "objections). No live ticket lookup.\n"
+    "objections).\n"
     "- incident: live incident/ticket data. Requires a real UUID from the "
     "question or supported filters.\n"
-    "- both: the question needs a policy answer AND a live incident lookup.\n"
-    "- clarify: a ticket is referenced but no valid UUID/filters are present.\n\n"
+    "- inventory: live stock data. Requires a product name/SKU (or category/"
+    "office filters).\n\n"
+    "Return every source the question needs, e.g. ['rag','inventory'] for a "
+    "policy + stock question. For any normal company or off-topic question that "
+    "is not a ticket/product lookup, prefer ['rag'] so the knowledge base can "
+    "answer or refuse honestly. Return [] only when the user is clearly asking "
+    "about a ticket or product but omitted the identifier/product.\n\n"
     "Hard rules:\n"
     "1. Never invent, guess, or transform an incident identifier. Only use a "
     "UUID that literally appears in the question.\n"
-    "2. A legacy ticket number (e.g. 'ticket 482') is NOT a UUID: route clarify.\n"
-    "3. Filters may only use: status, origin, branch, category, and only with "
-    "these values: status=open|in_progress|resolved|discarded; "
-    "origin=customer|branch|internal; branch=central|valencia_operations|"
-    "miami_office|remote; category=technical_failure|process_error|"
-    "client_complaint|candidate_issue|staff_issue|sla_breach|data_quality|other.\n"
-    "4. Policy questions and ticket questions are different bug classes: do not "
-    "send a policy question to the incident tool, and do not send a ticket "
-    "question to RAG.\n\n"
+    "2. A legacy ticket number (e.g. 'ticket 482') is NOT a UUID: clarify.\n"
+    "3. Only extract a product name/SKU that literally appears in the question.\n"
+    "4. Incident filters may only use status, origin, branch, category with: "
+    "status=open|in_progress|resolved|discarded; origin=customer|branch|internal; "
+    "branch=central|valencia_operations|miami_office|remote; category="
+    "technical_failure|process_error|client_complaint|candidate_issue|"
+    "staff_issue|sla_breach|data_quality|other.\n"
+    "5. Inventory category must be training_kit|certification|"
+    "onboarding_equipment; office must be Valencia|Miami.\n"
+    "6. Do not send a policy question to a tool, or a tool question to RAG.\n\n"
     "Respond with JSON ONLY, no markdown:\n"
-    '{"route": "rag|incident|both|clarify", '
+    '{"sources": ["rag"|"incident"|"inventory", ...], '
     '"incident_id": "<uuid or null>", '
     '"filters": {"status": null, "origin": null, "branch": null, '
     '"category": null}, '
+    '"inventory": {"product": null, "sku": null, "category": null, '
+    '"office": null}, '
     '"policy_question": "<subquestion or the original question>", '
-    '"incident_question": "<subquestion or the original question>"}'
+    '"incident_question": "<subquestion or the original question>", '
+    '"inventory_question": "<subquestion or the original question>"}'
 )
 
 
@@ -115,19 +191,51 @@ class RouteDecision:
     """Validated routing output consumed by the graph."""
 
     route: str
-    incident_query: IncidentQuery
-    policy_question: str
-    incident_question: str
+    incident_query: IncidentQuery = field(default_factory=IncidentQuery)
+    policy_question: str = ""
+    incident_question: str = ""
     reason: str = ""
+    source_plan: tuple[str, ...] = ()
+    inventory_query: InventoryQuery = field(default_factory=InventoryQuery)
+    inventory_question: str = ""
 
     def to_trace(self) -> dict[str, Any]:
         return {
             "route": self.route,
+            "source_plan": list(self.source_plan),
             "incident_query": self.incident_query.to_trace(),
+            "inventory_query": self.inventory_query.to_trace(),
             "policy_question": self.policy_question,
             "incident_question": self.incident_question,
+            "inventory_question": self.inventory_question,
             "reason": self.reason,
         }
+
+
+def sources_for_route(route: str | None) -> tuple[str, ...]:
+    """Return the canonical source plan for a route label."""
+
+    return ROUTE_SOURCES.get(route or "", ())
+
+
+def _route_from_sources(sources: tuple[str, ...]) -> str:
+    for route, plan in ROUTE_SOURCES.items():
+        if plan == sources:
+            return route
+    return ROUTE_CLARIFY
+
+
+def _canonical_sources(values: Any) -> tuple[str, ...] | None:
+    if not isinstance(values, (list, tuple)):
+        return None
+    cleaned = []
+    for value in values:
+        source = str(value).strip().lower()
+        if source not in SOURCE_ORDER:
+            return None
+        if source not in cleaned:
+            cleaned.append(source)
+    return tuple(source for source in SOURCE_ORDER if source in cleaned)
 
 
 def _as_bool(value: Any) -> bool:
@@ -149,6 +257,26 @@ def _extract_uuid(question: str) -> str | None:
 def _has_any(text: str, keywords: tuple[str, ...]) -> bool:
     lowered = (text or "").lower()
     return any(keyword in lowered for keyword in keywords)
+
+
+def _extract_product_phrase(text: str) -> str | None:
+    """Best-effort product phrase for the deterministic fallback only."""
+
+    patterns = (
+        r"stock of (?:the )?(.+?)(?:[?.!,]|$)",
+        r"(?:do|does) we have (?:any |the )?(.+?)(?: in stock)?(?:[?.!,]|$)",
+        r"how many (.+?) (?:do we have|are (?:in stock|available))",
+        r"(?:is|are) (?:the )?(.+?) in stock",
+    )
+    for pattern in patterns:
+        match = re.search(pattern, text or "", re.IGNORECASE)
+        if not match:
+            continue
+        phrase = re.sub(r"\s+in stock$", "", match.group(1).strip(), flags=re.I)
+        phrase = phrase.strip(" .?!,")
+        if phrase and phrase.lower() not in {"stock", "it", "them", "any", "we"}:
+            return phrase
+    return None
 
 
 def _default_client() -> Any:
@@ -187,9 +315,15 @@ def _decision_from_payload(
     if not isinstance(payload, dict):
         return None
 
-    route = _clean(payload.get("route"))
-    if route not in ROUTES:
-        return None
+    if "sources" in payload:
+        sources = _canonical_sources(payload.get("sources"))
+        if sources is None:
+            return None
+    else:
+        route = _clean(payload.get("route"))
+        if route not in ROUTES:
+            return None
+        sources = sources_for_route(route)
 
     incident_id = _clean(payload.get("incident_id"))
     if incident_id is not None and not _UUID_RE.fullmatch(incident_id):
@@ -208,12 +342,36 @@ def _decision_from_payload(
         }
     )
 
-    if route in (ROUTE_INCIDENT, ROUTE_BOTH) and not incident_query.has_lookup:
-        # A lookup route without a valid identifier/filter is a clarification.
-        route = ROUTE_CLARIFY
+    raw_inventory = payload.get("inventory")
+    inventory = raw_inventory if isinstance(raw_inventory, dict) else {}
+    inventory_query = InventoryQuery.from_mapping(inventory)
 
+    # Drop a tool that was requested but has no valid arguments. If that leaves
+    # nothing, the honest outcome is a clarification, never a guessed lookup.
+    validated = tuple(
+        source
+        for source in sources
+        if source == SOURCE_RAG
+        or (source == SOURCE_INCIDENT and incident_query.has_lookup)
+        or (source == SOURCE_INVENTORY and inventory_query.has_lookup)
+    )
+    if not validated:
+        validated = ()
+
+    # A spurious clarification on a general question is worse than a RAG miss:
+    # the RAG refuses honestly. Only accept ``clarify`` when the question shows
+    # real ticket/product intent; otherwise let the heuristic route it (default
+    # RAG).
+    if not validated and not (
+        _has_any(question, _TOOL_INTENT_KEYWORDS)
+        or _NUMERIC_TICKET_RE.search(question)
+    ):
+        return None
+
+    route = _route_from_sources(validated)
     policy_question = _clean(payload.get("policy_question")) or question
     incident_question = _clean(payload.get("incident_question")) or question
+    inventory_question = _clean(payload.get("inventory_question")) or question
 
     return RouteDecision(
         route=route,
@@ -221,11 +379,14 @@ def _decision_from_payload(
         policy_question=policy_question,
         incident_question=incident_question,
         reason="llm",
+        source_plan=validated,
+        inventory_query=inventory_query,
+        inventory_question=inventory_question,
     )
 
 
 def _heuristic_route(question: str) -> RouteDecision:
-    """Deterministic fallback: UUID and keyword rules, then clarify/rag."""
+    """Deterministic fallback: UUID, keyword, and product-phrase rules."""
 
     text = question or ""
     incident_id = _extract_uuid(text)
@@ -233,25 +394,62 @@ def _heuristic_route(question: str) -> RouteDecision:
     looks_ticket = _has_any(text, _TICKET_KEYWORDS) or bool(
         _NUMERIC_TICKET_RE.search(text)
     )
+    looks_inventory = _has_any(text, _INVENTORY_KEYWORDS)
 
-    if incident_id and looks_policy:
-        route = ROUTE_BOTH
-    elif incident_id:
-        route = ROUTE_INCIDENT
-    elif _NUMERIC_TICKET_RE.search(text) or (looks_ticket and not looks_policy):
-        route = ROUTE_CLARIFY
-    else:
-        route = ROUTE_RAG
-
-    query = IncidentQuery(
-        incident_id=incident_id if route in (ROUTE_INCIDENT, ROUTE_BOTH) else None
+    inventory_query = InventoryQuery(
+        name=_extract_product_phrase(text) if looks_inventory else None
     )
+
+    if _NUMERIC_TICKET_RE.search(text) and not looks_inventory and not looks_policy:
+        return RouteDecision(
+            route=ROUTE_CLARIFY,
+            policy_question=question,
+            incident_question=question,
+            inventory_question=question,
+            reason="heuristic",
+        )
+
+    sources: list[str] = []
+    if incident_id:
+        sources.append(SOURCE_INCIDENT)
+    if looks_policy:
+        sources.append(SOURCE_RAG)
+    if looks_inventory and inventory_query.has_lookup:
+        sources.append(SOURCE_INVENTORY)
+
+    if not sources and looks_inventory:
+        # A stock question without a resolvable product: ask, don't guess.
+        return RouteDecision(
+            route=ROUTE_CLARIFY,
+            policy_question=question,
+            incident_question=question,
+            inventory_question=question,
+            reason="heuristic",
+        )
+
+    if not sources:
+        if looks_ticket and not looks_policy:
+            return RouteDecision(
+                route=ROUTE_CLARIFY,
+                policy_question=question,
+                incident_question=question,
+                inventory_question=question,
+                reason="heuristic",
+            )
+        sources = [SOURCE_RAG]
+
+    canonical = tuple(source for source in SOURCE_ORDER if source in sources)
     return RouteDecision(
-        route=route,
-        incident_query=query,
+        route=_route_from_sources(canonical),
+        incident_query=IncidentQuery(
+            incident_id=incident_id if SOURCE_INCIDENT in canonical else None
+        ),
         policy_question=question,
         incident_question=question,
         reason="heuristic",
+        source_plan=canonical,
+        inventory_query=inventory_query,
+        inventory_question=question,
     )
 
 
@@ -276,7 +474,7 @@ def _llm_route(question: str, client: Any | None) -> RouteDecision | None:
 def classify_request(
     question: str, *, client: Any | None = None
 ) -> RouteDecision:
-    """Classify a question into rag / incident / both / clarify.
+    """Classify a question into an ordered source plan.
 
     The LLM is tried first (unless disabled), then a deterministic fallback.
     This function never raises for a normal question.
@@ -293,12 +491,22 @@ def classify_request(
 
 
 __all__ = [
+    "ROUTES",
+    "ROUTE_ALL",
     "ROUTE_BOTH",
     "ROUTE_CLARIFY",
     "ROUTE_INCIDENT",
+    "ROUTE_INCIDENT_INVENTORY",
+    "ROUTE_INVENTORY",
     "ROUTE_RAG",
-    "ROUTES",
+    "ROUTE_RAG_INVENTORY",
+    "ROUTE_SOURCES",
     "ROUTING_LLM_DISABLED_ENV",
+    "SOURCE_INCIDENT",
+    "SOURCE_INVENTORY",
+    "SOURCE_ORDER",
+    "SOURCE_RAG",
     "RouteDecision",
     "classify_request",
+    "sources_for_route",
 ]

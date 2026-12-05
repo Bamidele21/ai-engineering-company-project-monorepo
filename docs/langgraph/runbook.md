@@ -6,6 +6,8 @@
    knowledge-base documents (15 points, 1024-dim cosine in this milestone).
 2. The `4GEEKS_*` model/credential variables are set.
 3. For live traces, a valid `LANGSMITH_API_KEY` (or `LANGCHAIN_API_KEY`).
+4. For live tool lookups, the incident and inventory databases are seeded and
+   `DATABASE_URL` / `JWT_SECRET_KEY` are set.
 
 ## Environment
 
@@ -23,6 +25,7 @@
 | `AGENT_CHECKPOINT_DB` | SQLite checkpoint path; empty/`:memory:` = in-memory |
 | `AGENT_TRACE_EXPORT_DIR` | Evidence export directory (default `docs/langgraph/evidence`) |
 | `AGENT_INCIDENT_TIMEOUT_SECONDS` | Incident tool deadline (default `5.0`) |
+| `AGENT_INVENTORY_TIMEOUT_SECONDS` | Inventory tool deadline (default `5.0`) |
 | `AGENT_ROUTING_LLM_DISABLED` | Set `1` to force the deterministic router (tests use this) |
 | `DATABASE_URL` | Incident manager database read by the in-process tool |
 | `JWT_SECRET_KEY` | Validates the bearer token on `/agent/query` |
@@ -54,10 +57,16 @@ curl -X POST http://localhost:8001/agent/query \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer $TOKEN" \
   -d '{"question":"What is the current status of incident <UUID>?"}'
+
+# Live stock lookup (use a real product name/SKU from GET /inventory/products)
+curl -X POST http://localhost:8001/agent/query \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $TOKEN" \
+  -d '{"question":"Do we have stock of the Ergonomic mouse?"}'
 ```
 
 `/agent/query` requires authentication because the agent can read live incident
-data. A request without a valid bearer token returns `401`.
+and inventory data. A request without a valid bearer token returns `401`.
 
 ## Tests
 
@@ -67,15 +76,16 @@ From `backrooms/services`:
 # Nodes, graph, checkpoints, tracing, routing, tool, and the endpoint
 uv run pytest support_agent/tests Inventory-API/tests/test_agent_query.py -q
 
-# Offline saved-trace evals E1-E9 (no network / no live model / no live DB)
+# Offline saved-trace evals E1-E13 (no network / no live model / no live DB)
 uv run pytest ../../tests/pipelines/test_agent_evals.py -q
 
 # Existing RAG regression + endpoint
 uv run pytest ../../tests/pipelines/test_rag.py ../../tests/pipelines/test_rag_eval.py \
   Inventory-API/tests/test_knowledge_query.py -q
 
-# Incident manager regression (the tool reads the same service)
-uv run pytest incidents/tests Inventory-API/tests/test_incidents_api.py -q
+# Incident + inventory manager regression (the tools read the same services)
+uv run pytest incidents/tests Inventory-API/tests/test_incidents_api.py \
+  Inventory-API/tests/test_inventory.py -q
 ```
 
 Live retrieval regression from the repository root (when credentials are
@@ -95,16 +105,16 @@ From `backrooms/services` (needs `backrooms` on the import path):
 PYTHONPATH=".." uv run python -m services.support_agent.capture
 ```
 
-This runs E1–E9 against the real Qdrant/LLM and the real incident database
-(E5/E7/E8 use an actual UUID; E7 forces a controlled timeout) and writes
-sanitized JSON to:
+This runs E1–E13 against the real Qdrant/LLM and the real incident/inventory
+databases (E5/E7/E8 use an actual incident UUID; E10–E13 use real products; E7
+and E12 force controlled timeouts) and writes sanitized JSON to:
 
 - `tests/pipelines/fixtures/agent_traces/` (offline eval fixtures)
 - `docs/langgraph/evidence/` (submission evidence)
 
 `docs/langgraph/evidence/eval-output.txt` is the Sprint 1 eval output;
-`docs/langgraph/evidence/eval-output-sprint2.txt` is the E1–E9 output. If the
-incident database or model is unavailable, E5/E7/E8 are reported as skipped
+`docs/langgraph/evidence/eval-output-sprint2.txt` is the E1–E13 output. If a
+database or model is unavailable, the affected scenarios are reported as skipped
 blockers rather than passed.
 
 ## Inspect and resume a checkpoint
@@ -153,5 +163,5 @@ Rebuild the backend image so the container carries the new dependency set.
 ## Protected paths
 
 Do not edit `CONTEXT.md`, `company-choice.md`, `data/raw/**`, `infra/**`,
-`internal/**`, `mcps/**`, or any `.env` file without explicit approval. This
-Sprint 1 work only reads `.env`; configuration examples go in `.env.example`.
+`internal/**`, `mcps/**`, or any `.env` file without explicit approval. The
+Sprint 1/2 work only reads `.env`; configuration examples go in `.env.example`.

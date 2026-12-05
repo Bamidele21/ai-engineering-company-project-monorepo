@@ -1,0 +1,118 @@
+{
+  "trace_version": 2,
+  "run_id": "66050c96-8cf1-4e30-8c9f-73adedca6203",
+  "thread_id": "66050c96-8cf1-4e30-8c9f-73adedca6203",
+  "question": "Do we have stock of the Ergonomic mouse?",
+  "started_at": "2026-12-05T16:06:34.950841+00:00",
+  "finished_at": "2026-12-05T16:06:36.535253+00:00",
+  "outcome": "inventory_found",
+  "answer": "Ergonomic mouse (NXV-PER-001) currently has **30 units** at Valencia (minimum 10).",
+  "error": null,
+  "failed_node": null,
+  "route": "inventory",
+  "source_plan": [
+    "inventory"
+  ],
+  "sources": [
+    "inventory"
+  ],
+  "incident_query": {
+    "incident_id": null,
+    "filters": {}
+  },
+  "inventory_query": {
+    "product_id": null,
+    "name": "Ergonomic mouse",
+    "sku": null,
+    "category": null,
+    "office": null
+  },
+  "tool_result": null,
+  "inventory_result": {
+    "outcome": "found",
+    "count": 1,
+    "records": [
+      {
+        "id": "3",
+        "name": "Ergonomic mouse",
+        "sku": "NXV-PER-001",
+        "category": "onboarding_equipment",
+        "office": "Valencia",
+        "programme_id": 3,
+        "min_stock": 10,
+        "current_stock": 30
+      }
+    ],
+    "error": null
+  },
+  "events": [
+    {
+      "seq": 0,
+      "node": "receive_question",
+      "at": "2026-12-05T16:06:34.955248+00:00",
+      "question": "Do we have stock of the Ergonomic mouse?",
+      "outcome": "received"
+    },
+    {
+      "seq": 1,
+      "node": "classify_request",
+      "at": "2026-12-05T16:06:36.229486+00:00",
+      "route": "inventory",
+      "source_plan": [
+        "inventory"
+      ],
+      "policy_question": "Do we have stock of the Ergonomic mouse?",
+      "incident_question": "Do we have stock of the Ergonomic mouse?",
+      "inventory_question": "Do we have stock of the Ergonomic mouse?",
+      "outcome": "classified",
+      "incident_query": {
+        "incident_id": null,
+        "filters": {}
+      },
+      "inventory_query": {
+        "product_id": null,
+        "name": "Ergonomic mouse",
+        "sku": null,
+        "category": null,
+        "office": null
+      }
+    },
+    {
+      "seq": 2,
+      "node": "lookup_inventory",
+      "at": "2026-12-05T16:06:36.532508+00:00",
+      "outcome": "inventory_found",
+      "inventory_result": {
+        "outcome": "found",
+        "count": 1,
+        "records": [
+          {
+            "id": "3",
+            "name": "Ergonomic mouse",
+            "sku": "NXV-PER-001",
+            "category": "onboarding_equipment",
+            "office": "Valencia",
+            "programme_id": 3,
+            "min_stock": 10,
+            "current_stock": 30
+          }
+        ],
+        "error": null
+      },
+      "sources": [
+        "inventory"
+      ]
+    },
+    {
+      "seq": 3,
+      "node": "render_inventory",
+      "at": "2026-12-05T16:06:36.534742+00:00",
+      "outcome": "inventory_found",
+      "answer": "Ergonomic mouse (NXV-PER-001) currently has **30 units** at Valencia (minimum 10)."
+    }
+  ],
+  "langsmith": {
+    "tracing_enabled": true,
+    "project": "nexova-support-agent"
+  }
+}

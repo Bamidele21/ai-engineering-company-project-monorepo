@@ -1,11 +1,15 @@
 """Graph tools for the Nexova support agent.
 
-Each tool has a single responsibility. Sprint 2 ships the read-only incident
-lookup; the optional inventory lookup is deferred until the incident gates pass.
+Each tool has a single responsibility and is read-only:
+
+* ``incidents`` looks up live support tickets.
+* ``inventory`` looks up current stock by product.
+
+The graph decides which tool(s), if any, a question needs.
 """
 
 from __future__ import annotations
 
-from . import incidents
+from . import incidents, inventory
 
-__all__ = ["incidents"]
+__all__ = ["incidents", "inventory"]

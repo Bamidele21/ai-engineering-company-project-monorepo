@@ -4,8 +4,8 @@ The graph is compiled before any execution. ``build_graph`` also validates its
 own topology contract because LangGraph does not runtime-type-check
 ``TypedDict`` state or verify every declared destination for us.
 
-Sprint 2 adds automatic source selection and a read-only incident tool node
-while keeping the Part 1 RAG path intact.
+Sprint 2 adds automatic source selection and two read-only tool nodes (incident
+and inventory) while keeping the Part 1 RAG path intact.
 """
 
 from __future__ import annotations
@@ -30,6 +30,9 @@ NODE_NAMES: tuple[str, ...] = (
     "lookup_incident",
     "render_incident",
     "tool_fallback",
+    "lookup_inventory",
+    "render_inventory",
+    "inventory_fallback",
     "compose_answer",
     "request_clarification",
     "invalid_input",
@@ -41,6 +44,8 @@ STATIC_EDGES: dict[str, tuple[str, ...]] = {
     START: ("receive_question",),
     "render_incident": (END,),
     "tool_fallback": (END,),
+    "render_inventory": (END,),
+    "inventory_fallback": (END,),
     "compose_answer": (END,),
     "request_clarification": (END,),
     "invalid_input": (END,),
@@ -57,6 +62,7 @@ CONDITIONAL_TARGETS: dict[str, dict[str, str]] = {
         "safe_error": "safe_error",
         "retrieve_context": "retrieve_context",
         "lookup_incident": "lookup_incident",
+        "lookup_inventory": "lookup_inventory",
         "request_clarification": "request_clarification",
     },
     "retrieve_context": {
@@ -64,15 +70,25 @@ CONDITIONAL_TARGETS: dict[str, dict[str, str]] = {
         "generate_answer": "generate_answer",
         "no_information": "no_information",
         "lookup_incident": "lookup_incident",
+        "lookup_inventory": "lookup_inventory",
+        "compose_answer": "compose_answer",
     },
     "generate_answer": {
         "safe_error": "safe_error",
         "lookup_incident": "lookup_incident",
+        "lookup_inventory": "lookup_inventory",
+        "compose_answer": "compose_answer",
         "end": END,
     },
     "lookup_incident": {
         "render_incident": "render_incident",
         "tool_fallback": "tool_fallback",
+        "lookup_inventory": "lookup_inventory",
+        "compose_answer": "compose_answer",
+    },
+    "lookup_inventory": {
+        "render_inventory": "render_inventory",
+        "inventory_fallback": "inventory_fallback",
         "compose_answer": "compose_answer",
     },
 }
@@ -161,6 +177,9 @@ def build_graph(
         "lookup_incident": nodes.lookup_incident,
         "render_incident": nodes.render_incident,
         "tool_fallback": nodes.tool_fallback,
+        "lookup_inventory": nodes.lookup_inventory,
+        "render_inventory": nodes.render_inventory,
+        "inventory_fallback": nodes.inventory_fallback,
         "compose_answer": nodes.compose_answer,
         "request_clarification": nodes.request_clarification,
         "invalid_input": nodes.invalid_input,
@@ -196,8 +215,15 @@ def build_graph(
         nodes.route_after_lookup,
         CONDITIONAL_TARGETS["lookup_incident"],
     )
+    builder.add_conditional_edges(
+        "lookup_inventory",
+        nodes.route_after_inventory,
+        CONDITIONAL_TARGETS["lookup_inventory"],
+    )
     builder.add_edge("render_incident", END)
     builder.add_edge("tool_fallback", END)
+    builder.add_edge("render_inventory", END)
+    builder.add_edge("inventory_fallback", END)
     builder.add_edge("compose_answer", END)
     builder.add_edge("request_clarification", END)
     builder.add_edge("invalid_input", END)

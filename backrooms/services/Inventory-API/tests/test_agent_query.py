@@ -188,3 +188,56 @@ def test_agent_query_maps_unexpected_exception_to_safe_503(
     assert response.status_code == 503
     assert response.json() == {"detail": "Support agent unavailable"}
     assert "secret stack trace" not in response.text
+
+
+def test_agent_query_routes_to_inventory_and_answers(
+    inventory_client, auth_headers, monkeypatch
+):
+    from services.support_agent import nodes, routing
+    from services.support_agent.routing import (
+        ROUTE_INVENTORY,
+        SOURCE_INVENTORY,
+        RouteDecision,
+    )
+    from services.support_agent.tools.inventory import (
+        TOOL_FOUND as INV_FOUND,
+        InventoryLookupResult,
+        InventoryQuery,
+    )
+
+    decision = RouteDecision(
+        route=ROUTE_INVENTORY,
+        source_plan=(SOURCE_INVENTORY,),
+        inventory_query=InventoryQuery(name="Ergonomic mouse"),
+        policy_question="",
+        incident_question="",
+        inventory_question="stock?",
+    )
+    monkeypatch.setattr(routing, "classify_request", lambda question: decision)
+
+    record = {
+        "id": "3",
+        "name": "Ergonomic mouse",
+        "sku": "NXV-PER-001",
+        "category": "onboarding_equipment",
+        "office": "Valencia",
+        "programme_id": 3,
+        "min_stock": 10,
+        "current_stock": 30,
+    }
+    monkeypatch.setattr(
+        nodes.inventory_tool,
+        "lookup_inventory",
+        lambda query: InventoryLookupResult(INV_FOUND, [record]),
+    )
+
+    response = inventory_client.post(
+        "/agent/query",
+        headers=auth_headers,
+        json={"question": "Do we have stock of the Ergonomic mouse?"},
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert "30 units" in body["answer"]
+    assert body["run_id"]

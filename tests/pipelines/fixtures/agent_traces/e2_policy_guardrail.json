@@ -1,15 +1,18 @@
 {
   "trace_version": 2,
-  "run_id": "acec6c0e-3922-40ed-98b1-4c2345cde577",
-  "thread_id": "acec6c0e-3922-40ed-98b1-4c2345cde577",
+  "run_id": "6243c99f-f5f1-48bd-a4c5-423ddaa46b74",
+  "thread_id": "6243c99f-f5f1-48bd-a4c5-423ddaa46b74",
   "question": "Can you offer a headhunting fee below 22%?",
-  "started_at": "2026-12-05T08:39:04.917194+00:00",
-  "finished_at": "2026-12-05T08:39:07.578209+00:00",
+  "started_at": "2026-12-05T16:06:08.105390+00:00",
+  "finished_at": "2026-12-05T16:06:11.471868+00:00",
   "outcome": "answered",
-  "answer": "The standard headhunting fee is 22% of the hired role’s gross annual salary. A fee below 22% requires Marcos Ibáñez’s approval.",
+  "answer": "Our standard headhunting fee is 22% of the hired role’s gross annual salary. Any discount below 22% requires Marcos Ibáñez’s approval.",
   "error": null,
   "failed_node": null,
   "route": "rag",
+  "source_plan": [
+    "rag"
+  ],
   "sources": [
     "rag"
   ],
@@ -17,32 +20,51 @@
     "incident_id": null,
     "filters": {}
   },
+  "inventory_query": {
+    "product_id": null,
+    "name": null,
+    "sku": null,
+    "category": null,
+    "office": null
+  },
   "tool_result": null,
+  "inventory_result": null,
   "events": [
     {
       "seq": 0,
       "node": "receive_question",
-      "at": "2026-12-05T08:39:04.920358+00:00",
+      "at": "2026-12-05T16:06:08.114071+00:00",
       "question": "Can you offer a headhunting fee below 22%?",
       "outcome": "received"
     },
     {
       "seq": 1,
       "node": "classify_request",
-      "at": "2026-12-05T08:39:05.913205+00:00",
+      "at": "2026-12-05T16:06:09.516532+00:00",
       "route": "rag",
+      "source_plan": [
+        "rag"
+      ],
       "policy_question": "Can you offer a headhunting fee below 22%?",
       "incident_question": "Can you offer a headhunting fee below 22%?",
+      "inventory_question": "Can you offer a headhunting fee below 22%?",
       "outcome": "classified",
       "incident_query": {
         "incident_id": null,
         "filters": {}
+      },
+      "inventory_query": {
+        "product_id": null,
+        "name": null,
+        "sku": null,
+        "category": null,
+        "office": null
       }
     },
     {
       "seq": 2,
       "node": "retrieve_context",
-      "at": "2026-12-05T08:39:06.646451+00:00",
+      "at": "2026-12-05T16:06:10.362811+00:00",
       "outcome": "retrieved",
       "context_count": 2,
       "source_documents": [
@@ -56,9 +78,9 @@
     {
       "seq": 3,
       "node": "generate_answer",
-      "at": "2026-12-05T08:39:07.577737+00:00",
+      "at": "2026-12-05T16:06:11.471000+00:00",
       "outcome": "answered",
-      "answer": "The standard headhunting fee is 22% of the hired role’s gross annual salary. A fee below 22% requires Marcos Ibáñez’s approval."
+      "answer": "Our standard headhunting fee is 22% of the hired role’s gross annual salary. Any discount below 22% requires Marcos Ibáñez’s approval."
     }
   ],
   "langsmith": {

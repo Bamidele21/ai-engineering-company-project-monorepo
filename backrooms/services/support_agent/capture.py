@@ -21,6 +21,7 @@ from langgraph.checkpoint.memory import MemorySaver
 
 from .graph import build_graph
 from .tools import incidents as incident_tool
+from .tools import inventory as inventory_tool
 from .tracing import evidence_dir, run_graph, write_trace_json
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -86,6 +87,45 @@ def _capture(graph, filename: str, question: str, *, tags: list[str]) -> None:
     print(f"  fixture={fixture_path}")
     print(f"  evidence={evidence_path}")
     print(f"  answer={result.answer[:220]}")
+
+
+def _live_products():
+    """Return (in-stock, low-stock) products with unique names from the DB."""
+
+    try:
+        from database import engine
+        from models import Asset
+        from routers.inventory import _stock_map, _to_asset_read
+        from sqlmodel import Session, select
+
+        with Session(engine) as session:
+            assets = session.exec(select(Asset).order_by(Asset.id)).all()
+            stock = _stock_map(session)
+            products = [
+                _to_asset_read(asset, stock.get(asset.id, 0)) for asset in assets
+            ]
+    except Exception as error:  # noqa: BLE001 - reported by the caller
+        print(f"  [warn] could not read live inventory: {error}")
+        return None, None
+
+    if not products:
+        print("  [warn] the inventory manager has no products to capture")
+        return None, None
+
+    counts: dict[str, int] = {}
+    for product in products:
+        counts[product.name] = counts.get(product.name, 0) + 1
+    unique = [product for product in products if counts[product.name] == 1]
+
+    in_stock = next(
+        (product for product in unique if product.current_stock > product.min_stock),
+        None,
+    )
+    low_stock = next(
+        (product for product in unique if product.current_stock <= product.min_stock),
+        None,
+    )
+    return in_stock, low_stock
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -160,6 +200,57 @@ def main(argv: list[str] | None = None) -> int:
         finally:
             incident_tool._default_reader = original_reader
             incident_tool.tool_deadline = original_deadline
+
+    in_stock, low_stock = _live_products()
+
+    if in_stock is not None:
+        _capture(
+            graph,
+            "e10_inventory_only.json",
+            f"Do we have stock of the {in_stock.name}?",
+            tags=["sprint2-evidence", "e10-inventory-only"],
+        )
+        _capture(
+            graph,
+            "e13_rag_inventory.json",
+            (
+                "What is the minimum customer support outsourcing contract, and "
+                f"do we have the {in_stock.name} in stock?"
+            ),
+            tags=["sprint2-evidence", "e13-rag-inventory"],
+        )
+
+        # E12: controlled inventory timeout, mirroring E7.
+        original_reader = inventory_tool._default_reader
+        original_deadline = inventory_tool.tool_deadline
+
+        def slow_inventory_reader(query):  # noqa: ANN001
+            time.sleep(0.5)
+            return original_reader(query)
+
+        inventory_tool._default_reader = slow_inventory_reader
+        inventory_tool.tool_deadline = lambda: 0.05
+        try:
+            _capture(
+                graph,
+                "e12_inventory_failure.json",
+                f"Do we have stock of the {in_stock.name}?",
+                tags=["sprint2-evidence", "e12-inventory-failure"],
+            )
+        finally:
+            inventory_tool._default_reader = original_reader
+            inventory_tool.tool_deadline = original_deadline
+
+    if low_stock is not None:
+        _capture(
+            graph,
+            "e11_low_stock.json",
+            (
+                f"How many {low_stock.name} do we have in "
+                f"{low_stock.office}?"
+            ),
+            tags=["sprint2-evidence", "e11-low-stock"],
+        )
 
     print("Capture complete. Regenerate eval output with the pytest command.")
     return 0

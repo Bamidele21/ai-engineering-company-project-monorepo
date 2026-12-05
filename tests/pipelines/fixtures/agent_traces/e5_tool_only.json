@@ -1,21 +1,31 @@
 {
   "trace_version": 2,
-  "run_id": "8e53d751-e896-47c3-a5e3-60686fe2543f",
-  "thread_id": "8e53d751-e896-47c3-a5e3-60686fe2543f",
+  "run_id": "51b00e9a-f3f2-4aad-b41e-a303b0856ebe",
+  "thread_id": "51b00e9a-f3f2-4aad-b41e-a303b0856ebe",
   "question": "What is the current status of incident deaddc73-357d-4050-a6b1-7be02ddee095?",
-  "started_at": "2026-12-05T08:39:16.486219+00:00",
-  "finished_at": "2026-12-05T08:39:17.789654+00:00",
+  "started_at": "2026-12-05T16:06:22.701351+00:00",
+  "finished_at": "2026-12-05T16:06:25.253152+00:00",
   "outcome": "incident_found",
   "answer": "Incident deaddc73-357d-4050-a6b1-7be02ddee095 is currently **resolved** (category: process_error; origin: customer; branch: central).",
   "error": null,
   "failed_node": null,
   "route": "incident",
+  "source_plan": [
+    "incident"
+  ],
   "sources": [
     "incident"
   ],
   "incident_query": {
     "incident_id": "deaddc73-357d-4050-a6b1-7be02ddee095",
     "filters": {}
+  },
+  "inventory_query": {
+    "product_id": null,
+    "name": null,
+    "sku": null,
+    "category": null,
+    "office": null
   },
   "tool_result": {
     "outcome": "found",
@@ -33,31 +43,43 @@
     ],
     "error": null
   },
+  "inventory_result": null,
   "events": [
     {
       "seq": 0,
       "node": "receive_question",
-      "at": "2026-12-05T08:39:16.489037+00:00",
+      "at": "2026-12-05T16:06:22.704401+00:00",
       "question": "What is the current status of incident deaddc73-357d-4050-a6b1-7be02ddee095?",
       "outcome": "received"
     },
     {
       "seq": 1,
       "node": "classify_request",
-      "at": "2026-12-05T08:39:17.586506+00:00",
+      "at": "2026-12-05T16:06:25.045175+00:00",
       "route": "incident",
+      "source_plan": [
+        "incident"
+      ],
       "policy_question": "What is the current status of incident deaddc73-357d-4050-a6b1-7be02ddee095?",
       "incident_question": "What is the current status of incident deaddc73-357d-4050-a6b1-7be02ddee095?",
+      "inventory_question": "What is the current status of incident deaddc73-357d-4050-a6b1-7be02ddee095?",
       "outcome": "classified",
       "incident_query": {
         "incident_id": "deaddc73-357d-4050-a6b1-7be02ddee095",
         "filters": {}
+      },
+      "inventory_query": {
+        "product_id": null,
+        "name": null,
+        "sku": null,
+        "category": null,
+        "office": null
       }
     },
     {
       "seq": 2,
       "node": "lookup_incident",
-      "at": "2026-12-05T08:39:17.787726+00:00",
+      "at": "2026-12-05T16:06:25.251482+00:00",
       "outcome": "incident_found",
       "tool_result": {
         "outcome": "found",
@@ -82,7 +104,7 @@
     {
       "seq": 3,
       "node": "render_incident",
-      "at": "2026-12-05T08:39:17.788875+00:00",
+      "at": "2026-12-05T16:06:25.252660+00:00",
       "outcome": "incident_found",
       "answer": "Incident deaddc73-357d-4050-a6b1-7be02ddee095 is currently **resolved** (category: process_error; origin: customer; branch: central)."
     }

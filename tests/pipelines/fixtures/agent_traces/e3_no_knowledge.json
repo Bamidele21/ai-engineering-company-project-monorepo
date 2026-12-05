@@ -1,15 +1,18 @@
 {
   "trace_version": 2,
-  "run_id": "106b8b3b-b07a-41a8-95ad-906984435bee",
-  "thread_id": "106b8b3b-b07a-41a8-95ad-906984435bee",
+  "run_id": "7c556694-77e5-47b6-98cc-b6ecd6a4c15a",
+  "thread_id": "7c556694-77e5-47b6-98cc-b6ecd6a4c15a",
   "question": "What is the capital of France?",
-  "started_at": "2026-12-05T08:39:07.581852+00:00",
-  "finished_at": "2026-12-05T08:39:10.125968+00:00",
+  "started_at": "2026-12-05T16:07:14.180553+00:00",
+  "finished_at": "2026-12-05T16:07:20.876309+00:00",
   "outcome": "no_information",
   "answer": "I don't have enough information in the Nexova knowledge base to answer that. I can only answer questions covered by our company documentation, so please confirm the details with a senior account manager.",
   "error": null,
   "failed_node": null,
   "route": "rag",
+  "source_plan": [
+    "rag"
+  ],
   "sources": [
     "rag"
   ],
@@ -17,32 +20,51 @@
     "incident_id": null,
     "filters": {}
   },
+  "inventory_query": {
+    "product_id": null,
+    "name": null,
+    "sku": null,
+    "category": null,
+    "office": null
+  },
   "tool_result": null,
+  "inventory_result": null,
   "events": [
     {
       "seq": 0,
       "node": "receive_question",
-      "at": "2026-12-05T08:39:07.585306+00:00",
+      "at": "2026-12-05T16:07:14.537752+00:00",
       "question": "What is the capital of France?",
       "outcome": "received"
     },
     {
       "seq": 1,
       "node": "classify_request",
-      "at": "2026-12-05T08:39:09.402079+00:00",
+      "at": "2026-12-05T16:07:18.906535+00:00",
       "route": "rag",
+      "source_plan": [
+        "rag"
+      ],
       "policy_question": "What is the capital of France?",
       "incident_question": "What is the capital of France?",
+      "inventory_question": "What is the capital of France?",
       "outcome": "classified",
       "incident_query": {
         "incident_id": null,
         "filters": {}
+      },
+      "inventory_query": {
+        "product_id": null,
+        "name": null,
+        "sku": null,
+        "category": null,
+        "office": null
       }
     },
     {
       "seq": 2,
       "node": "retrieve_context",
-      "at": "2026-12-05T08:39:10.124129+00:00",
+      "at": "2026-12-05T16:07:20.870840+00:00",
       "outcome": "retrieved",
       "context_count": 0,
       "source_documents": [],
@@ -53,7 +75,7 @@
     {
       "seq": 3,
       "node": "no_information",
-      "at": "2026-12-05T08:39:10.125482+00:00",
+      "at": "2026-12-05T16:07:20.874889+00:00",
       "outcome": "no_information",
       "answer": "I don't have enough information in the Nexova knowledge base to answer that. I can only answer questions covered by our company documentation, so please confirm the details with a senior account manager."
     }

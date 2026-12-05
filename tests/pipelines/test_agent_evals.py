@@ -222,6 +222,10 @@ def test_e9_clarification_never_fabricates_identifier_or_status():
         "e7_tool_failure.json",
         "e8_both_sources.json",
         "e9_clarification.json",
+        "e10_inventory_only.json",
+        "e11_low_stock.json",
+        "e12_inventory_failure.json",
+        "e13_rag_inventory.json",
     ],
 )
 def test_every_trace_fixture_has_a_valid_schema(filename):
@@ -241,3 +245,76 @@ def test_every_trace_fixture_has_a_valid_schema(filename):
     # No raw incident narrative may appear in any exported trace.
     blob = json.dumps(trace).lower()
     assert '"description"' not in blob
+
+
+# --- Sprint 2 stretch: inventory evals ------------------------------------
+
+
+def test_e10_inventory_only_routes_to_inventory_without_rag():
+    trace = _load("e10_inventory_only.json")
+    nodes = _nodes(trace)
+
+    assert trace["outcome"] == "inventory_found"
+    assert "lookup_inventory" in nodes
+    assert "render_inventory" in nodes
+    assert "retrieve_context" not in nodes
+    assert "generate_answer" not in nodes
+    assert "lookup_incident" not in nodes
+    assert trace["sources"] == ["inventory"]
+
+    inventory = trace["inventory_result"]
+    assert inventory["outcome"] == "found"
+    record = inventory["records"][0]
+    answer = _ascii(trace["answer"])
+    assert str(record["current_stock"]) in answer
+    assert _ascii(record["name"]) in answer
+
+
+def test_e11_low_stock_is_flagged_honestly():
+    trace = _load("e11_low_stock.json")
+
+    assert trace["outcome"] == "inventory_found"
+    assert trace["sources"] == ["inventory"]
+
+    inventory = trace["inventory_result"]
+    record = inventory["records"][0]
+    answer = _ascii(trace["answer"])
+    assert str(record["current_stock"]) in answer
+    assert _ascii(record["sku"]) in answer
+    assert (
+        "at or below the minimum" in answer
+        or "out of stock" in answer
+    ), trace["answer"]
+
+
+def test_e12_inventory_failure_is_honest_and_does_not_guess():
+    trace = _load("e12_inventory_failure.json")
+    nodes = _nodes(trace)
+
+    assert trace["outcome"] == "inventory_fallback"
+    assert "lookup_inventory" in nodes
+    assert "inventory_fallback" in nodes
+    assert trace["sources"] == ["inventory"]
+    assert trace["inventory_result"]["outcome"] in {"timeout", "unavailable"}
+    assert trace["inventory_result"]["records"] == []
+
+    answer = _ascii(trace["answer"])
+    assert "couldn't confirm stock" in answer or "could not confirm stock" in answer
+    assert "units" not in answer
+
+
+def test_e13_rag_inventory_runs_rag_before_inventory():
+    trace = _load("e13_rag_inventory.json")
+    nodes = _nodes(trace)
+
+    assert trace["outcome"] == "composed"
+    assert trace["sources"] == ["rag", "inventory"]
+    assert nodes.index("retrieve_context") < nodes.index("lookup_inventory")
+    assert "lookup_incident" not in nodes
+
+    inventory = trace["inventory_result"]
+    assert inventory["outcome"] == "found"
+    record = inventory["records"][0]
+    answer = _ascii(trace["answer"])
+    assert "6 month" in answer
+    assert str(record["current_stock"]) in answer

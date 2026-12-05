@@ -1,15 +1,18 @@
 {
   "trace_version": 2,
-  "run_id": "80e620d1-4336-44da-a60b-775f0d634fad",
-  "thread_id": "80e620d1-4336-44da-a60b-775f0d634fad",
+  "run_id": "351a31f0-1f47-4b26-8e88-cfd575eda2b6",
+  "thread_id": "351a31f0-1f47-4b26-8e88-cfd575eda2b6",
   "question": "What is the current status of incident deaddc73-357d-4050-a6b1-7be02ddee095?",
-  "started_at": "2026-12-05T08:39:21.873428+00:00",
-  "finished_at": "2026-12-05T08:39:23.568552+00:00",
+  "started_at": "2026-12-05T16:06:31.097990+00:00",
+  "finished_at": "2026-12-05T16:06:33.735124+00:00",
   "outcome": "tool_fallback",
   "answer": "I couldn't confirm that ticket's status right now. The incident service did not return a usable result, so I won't guess. Please try again in a moment or check the incident manager directly.",
   "error": "deadline exceeded after 0.1s",
   "failed_node": "lookup_incident",
   "route": "incident",
+  "source_plan": [
+    "incident"
+  ],
   "sources": [
     "incident"
   ],
@@ -17,37 +20,56 @@
     "incident_id": "deaddc73-357d-4050-a6b1-7be02ddee095",
     "filters": {}
   },
+  "inventory_query": {
+    "product_id": null,
+    "name": null,
+    "sku": null,
+    "category": null,
+    "office": null
+  },
   "tool_result": {
     "outcome": "timeout",
     "count": 0,
     "records": [],
     "error": "deadline exceeded after 0.1s"
   },
+  "inventory_result": null,
   "events": [
     {
       "seq": 0,
       "node": "receive_question",
-      "at": "2026-12-05T08:39:21.876777+00:00",
+      "at": "2026-12-05T16:06:31.108807+00:00",
       "question": "What is the current status of incident deaddc73-357d-4050-a6b1-7be02ddee095?",
       "outcome": "received"
     },
     {
       "seq": 1,
       "node": "classify_request",
-      "at": "2026-12-05T08:39:23.510268+00:00",
+      "at": "2026-12-05T16:06:33.668756+00:00",
       "route": "incident",
+      "source_plan": [
+        "incident"
+      ],
       "policy_question": "What is the current status of incident deaddc73-357d-4050-a6b1-7be02ddee095?",
       "incident_question": "What is the current status of incident deaddc73-357d-4050-a6b1-7be02ddee095?",
+      "inventory_question": "What is the current status of incident deaddc73-357d-4050-a6b1-7be02ddee095?",
       "outcome": "classified",
       "incident_query": {
         "incident_id": "deaddc73-357d-4050-a6b1-7be02ddee095",
         "filters": {}
+      },
+      "inventory_query": {
+        "product_id": null,
+        "name": null,
+        "sku": null,
+        "category": null,
+        "office": null
       }
     },
     {
       "seq": 2,
       "node": "lookup_incident",
-      "at": "2026-12-05T08:39:23.566152+00:00",
+      "at": "2026-12-05T16:06:33.733475+00:00",
       "outcome": "tool_fallback",
       "error": "deadline exceeded after 0.1s",
       "failed_node": "lookup_incident",
@@ -64,7 +86,7 @@
     {
       "seq": 3,
       "node": "tool_fallback",
-      "at": "2026-12-05T08:39:23.567948+00:00",
+      "at": "2026-12-05T16:06:33.734495+00:00",
       "outcome": "tool_fallback",
       "answer": "I couldn't confirm that ticket's status right now. The incident service did not return a usable result, so I won't guess. Please try again in a moment or check the incident manager directly."
     }

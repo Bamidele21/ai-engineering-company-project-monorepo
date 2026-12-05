@@ -124,7 +124,11 @@ def test_retrieve_context_uses_policy_subquestion(monkeypatch):
 def test_route_after_retrieve_both_always_reaches_lookup():
     assert (
         nodes.route_after_retrieve(
-            {"route": routing.ROUTE_BOTH, "outcome": OUTCOME_RETRIEVAL_ERROR}
+            {
+                "route": routing.ROUTE_BOTH,
+                "context": [],
+                "outcome": OUTCOME_RETRIEVAL_ERROR,
+            }
         )
         == "lookup_incident"
     )
@@ -202,7 +206,12 @@ def test_lookup_incident_for_both_preserves_policy_outcome(monkeypatch):
 def test_route_after_lookup():
     assert (
         nodes.route_after_lookup(
-            {"route": routing.ROUTE_BOTH, "outcome": "answered"}
+            {
+                "route": routing.ROUTE_BOTH,
+                "outcome": "answered",
+                "context": [{"source_document": "pricing-model"}],
+                "tool_result": {"outcome": TOOL_FOUND, "records": []},
+            }
         )
         == "compose_answer"
     )
