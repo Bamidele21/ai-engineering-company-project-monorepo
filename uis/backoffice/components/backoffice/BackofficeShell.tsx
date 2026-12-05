@@ -13,7 +13,7 @@ interface NavItem {
 const NAV_ITEMS: NavItem[] = [
   { href: "/", label: "Overview", icon: "01", match: "/" },
   { href: "/suppliers", label: "Supplier directory", icon: "02", match: "/suppliers" },
-  { href: "/incidents", label: "Incident analyzer", icon: "03", match: "/incidents" },
+  { href: "/incidents", label: "Incident manager", icon: "03", match: "/incidents" },
   {
     href: "/inventory/products",
     label: "Inventory",

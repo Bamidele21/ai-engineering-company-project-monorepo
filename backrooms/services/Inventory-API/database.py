@@ -180,7 +180,7 @@ def upgrade_inventory_schema(target_engine) -> None:
 
 
 def init_inventory_schema() -> None:
-	"""Create or upgrade the inventory, telemetry, and reporting schemas."""
+	"""Create or upgrade the inventory, telemetry, reporting, and incident schemas."""
 	upgrade_inventory_schema(engine)
 
 	from services.telemetry.storage import ensure_telemetry_table
@@ -194,3 +194,7 @@ def init_inventory_schema() -> None:
 	from services.job_runner.storage import ensure_job_runs_table
 
 	ensure_job_runs_table(engine)
+
+	from services.incidents.storage import ensure_incidents_schema
+
+	ensure_incidents_schema(engine)

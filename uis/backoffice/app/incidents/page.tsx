@@ -1,107 +1,151 @@
 "use client";
+/* eslint-disable react-hooks/set-state-in-effect */
 
-import { ChangeEvent, DragEvent, useState } from "react";
-import dynamic from "next/dynamic";
+import { useCallback, useEffect, useState } from "react";
 import { BackofficeShell } from "@/components/backoffice/BackofficeShell";
-import { analyzeIncident, pollTaskStatus, type Analysis } from "@/lib/incidents";
+import { IncidentForm } from "@/components/incidents/IncidentForm";
+import { IncidentList } from "@/components/incidents/IncidentList";
+import { IncidentSummary } from "@/components/incidents/IncidentSummary";
+import {
+  fetchIncidentSummary,
+  listIncidents,
+  updateIncidentStatus,
+  type Incident,
+  type IncidentFilters,
+  type IncidentStatus,
+  type IncidentSummary as IncidentSummaryData,
+} from "@/lib/incident-manager";
 
-const IncidentReadout = dynamic(
-  () => import("@/components/incidents/IncidentReadout"),
-  {
-    loading: () => (
-      <p className="incident-success" role="status">
-        Loading the report summary...
-      </p>
-    ),
-  }
-);
-
-const API_URL = process.env.NEXT_PUBLIC_ANALYZER_API_URL ?? "http://localhost:8000";
+const EMPTY_FILTERS: IncidentFilters = {
+  status: "",
+  origin: "",
+  branch: "",
+  category: "",
+};
 
 export default function IncidentsPage() {
-  const [file, setFile] = useState<File | null>(null);
-  const [analysis, setAnalysis] = useState<Analysis | null>(null);
-  const [taskId, setTaskId] = useState<string | null>(null);
+  const [incidents, setIncidents] = useState<Incident[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState("");
-  const [isDragging, setIsDragging] = useState(false);
-  const [isLoading, setIsLoading] = useState(false);
-  const chooseFile = (nextFile: File | undefined) => { setError(""); setAnalysis(null); if (!nextFile) return; if (!nextFile.name.toLowerCase().endsWith(".csv")) { setFile(null); setError("Please choose a CSV file. Other file types cannot be analyzed."); return; } setFile(nextFile); };
-  const handleFileChange = (event: ChangeEvent<HTMLInputElement>) => chooseFile(event.target.files?.[0]);
-  const handleDrop = (event: DragEvent<HTMLLabelElement>) => { event.preventDefault(); setIsDragging(false); chooseFile(event.dataTransfer.files?.[0]); };
-  const analyzeFile = async () => {
-    if (!file) { setError("Choose an incident CSV before starting the analysis."); return; }
-    setIsLoading(true); setError(""); setAnalysis(null); setTaskId(null);
+  const [filters, setFilters] = useState<IncidentFilters>(EMPTY_FILTERS);
+
+  const [summary, setSummary] = useState<IncidentSummaryData | null>(null);
+  const [summaryLoading, setSummaryLoading] = useState(true);
+  const [summaryError, setSummaryError] = useState("");
+
+  const loadIncidents = useCallback(async () => {
+    setIsLoading(true);
+    setError("");
     try {
-      // The API stages the file and returns 202 + task_id immediately; the
-      // worker analyzes it off the request cycle.
-      const nextTaskId = await analyzeIncident(file, API_URL);
-      setTaskId(nextTaskId);
-      const status = await pollTaskStatus(nextTaskId, API_URL);
-      if (status.status === "failure") {
-        throw new Error(status.error ?? "The incident file could not be analyzed.");
-      }
-      if (!status.result) {
-        throw new Error("The analysis finished without a result.");
-      }
-      setAnalysis(status.result);
-    } catch (requestError) { setError(requestError instanceof Error ? requestError.message : "The analyzer API is unavailable. Check that it is running and try again."); } finally { setIsLoading(false); }
+      setIncidents(await listIncidents(filters));
+    } catch (requestError) {
+      setError(
+        requestError instanceof Error
+          ? requestError.message
+          : "The incidents could not be loaded."
+      );
+    } finally {
+      setIsLoading(false);
+    }
+  }, [filters]);
+
+  const loadSummary = useCallback(async () => {
+    setSummaryLoading(true);
+    setSummaryError("");
+    try {
+      setSummary(await fetchIncidentSummary());
+    } catch (requestError) {
+      setSummaryError(
+        requestError instanceof Error
+          ? requestError.message
+          : "The incident summary could not be loaded."
+      );
+    } finally {
+      setSummaryLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadIncidents();
+  }, [loadIncidents]);
+
+  useEffect(() => {
+    void loadSummary();
+  }, [loadSummary]);
+
+  const handleCreated = () => {
+    void loadIncidents();
+    void loadSummary();
   };
-  const exportUrl = taskId
-    ? `${API_URL}/api/incidents/results/export?task_id=${encodeURIComponent(taskId)}`
-    : `${API_URL}/api/incidents/results/export`;
+
+  const handleStatusChange = async (id: string, status: IncidentStatus) => {
+    const previous = incidents;
+    setIncidents((current) =>
+      current.map((incident) =>
+        incident.id === id ? { ...incident, status } : incident
+      )
+    );
+
+    try {
+      const updated = await updateIncidentStatus(id, status);
+      setIncidents((current) =>
+        current.map((incident) => (incident.id === id ? updated : incident))
+      );
+      void loadSummary();
+    } catch (requestError) {
+      setIncidents(previous);
+      throw requestError;
+    }
+  };
 
   return (
     <BackofficeShell
       eyebrow="Customer support operations / Nexova"
-      title="Incident report analyzer"
-      initials="RS"
-      connectedLabel="Analyzer API connected locally"
+      title="Incident manager"
+      initials="IM"
+      connectedLabel="Inventory API connected locally"
       pageClassName="incident-page"
     >
-      <section className="incident-hero" id="analyze">
+      <section className="incident-hero" id="overview">
         <div>
-          <p>01 / Intake</p>
-          <h2>Turn a support export into a useful brief.</h2>
-          <span>Upload the latest incident report to validate its records and surface the patterns your support team needs to act on.</span>
+          <p>Centralized incident manager</p>
+          <h2>Log, track, and measure every incident in one place.</h2>
+          <span>
+            Technical failures, client complaints, process errors, and staff
+            issues — reported from the browser and tracked through the Nexova
+            lifecycle.
+          </span>
         </div>
-        <b>NEX<br />OPS</b>
+        <b>
+          NEX
+          <br />
+          OPS
+        </b>
       </section>
 
-      <section className="incident-upload">
-        <header>
-          <div>
-            <p>Source file</p>
-            <h2>Upload incident CSV</h2>
-          </div>
-          <small>CSV only</small>
-        </header>
-        <label className={`incident-dropzone ${isDragging ? "dragging" : ""}`} onDragOver={(event) => { event.preventDefault(); setIsDragging(true); }} onDragLeave={() => setIsDragging(false)} onDrop={handleDrop}>
-          <input type="file" accept=".csv,text/csv" onChange={handleFileChange} />
-          <b>+</b>
-          <strong>{file ? file.name : "Drop your CSV here"}</strong>
-          <span>{file ? `${(file.size / 1024).toFixed(1)} KB ready to analyze` : "or choose a file from your computer"}</span>
-        </label>
-        <div className="incident-upload-actions">
-          <span>Customer email values are never shown or exported.</span>
-          <button type="button" onClick={analyzeFile} disabled={isLoading}>{isLoading ? "Analyzing..." : "Analyze report"} <b>-&gt;</b></button>
-        </div>
-        {error ? <p className="incident-error" role="alert">{error}</p> : null}
-        {analysis ? <p className="incident-success" role="status">Analysis complete. The summary below is based on {file?.name}.</p> : null}
-      </section>
+      <IncidentForm onCreated={handleCreated} />
 
-      {analysis ? (
-        <IncidentReadout analysis={analysis} exportUrl={exportUrl} />
-      ) : (
-        <section className="incident-empty" id="summary">
-          <b>02</b>
-          <div>
-            <h2>Your summary will appear here.</h2>
-            <span>Upload a report to see data quality, support demand, and customer satisfaction in one view.</span>
-          </div>
-        </section>
-      )}
+      <IncidentList
+        incidents={incidents}
+        isLoading={isLoading}
+        error={error}
+        filters={filters}
+        onFilterChange={setFilters}
+        onRetry={() => void loadIncidents()}
+        onStatusChange={handleStatusChange}
+      />
 
-      <footer>Nexova customer support intelligence <i /> Privacy-first aggregate reporting</footer>
+      <IncidentSummary
+        summary={summary}
+        isLoading={summaryLoading}
+        error={summaryError}
+        onRetry={() => void loadSummary()}
+      />
+
+      <footer>
+        Nexova centralized incident operations <i /> Customer-origin history
+        seeded from the helpdesk export
+      </footer>
     </BackofficeShell>
   );
 }

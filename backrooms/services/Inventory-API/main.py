@@ -9,6 +9,7 @@ On startup the service creates the inventory schema in Supabase and wires the
 service, so the app talks to both databases simultaneously.
 """
 
+import logging
 import os
 import sys
 from contextlib import asynccontextmanager
@@ -24,15 +25,19 @@ for candidate in (BASE_DIR, BACKROOMS_ROOT, REPO_ROOT):
 	if str(candidate) not in sys.path:
 		sys.path.insert(0, str(candidate))
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from database import init_inventory_schema
 from routers.inventory import router as inventory_router
 from schemas import HealthResponse
+from services.incidents.router import router as incidents_router
 from services.knowledge.router import router as knowledge_router
 from services.reporting.router import router as reporting_router
 from services.telemetry.router import router as telemetry_router
+
+logger = logging.getLogger("nexova.inventory")
 
 
 @asynccontextmanager
@@ -64,6 +69,16 @@ app.include_router(inventory_router)
 app.include_router(telemetry_router)
 app.include_router(reporting_router)
 app.include_router(knowledge_router)
+app.include_router(incidents_router)
+
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(
+	request: Request, exc: Exception
+) -> JSONResponse:
+	"""Return a generic 500 body instead of ever leaking a stack trace."""
+	logger.exception("Unhandled error on %s %s", request.method, request.url.path)
+	return JSONResponse(status_code=500, content={"detail": "Internal server error"})
 
 
 @app.get("/", response_model=HealthResponse)
