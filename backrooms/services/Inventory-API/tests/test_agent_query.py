@@ -1,8 +1,8 @@
 """Tests for ``POST /agent/query``.
 
-The router must delegate to the compiled graph through the tracing runner,
-validate input at the boundary, and map failures to safe HTTP responses without
-leaking internals.
+The router must authenticate the caller, delegate to the compiled graph through
+the tracing runner, validate input at the boundary, and map failures to safe
+HTTP responses without leaking internals.
 """
 
 from __future__ import annotations
@@ -26,8 +26,16 @@ def _result(outcome: str, answer: str, run_id: str = "run-123") -> TraceResult:
     )
 
 
+def test_agent_query_requires_authentication(inventory_client):
+    response = inventory_client.post(
+        "/agent/query", json={"question": "How much is the 8-week programme?"}
+    )
+
+    assert response.status_code == 401
+
+
 def test_agent_query_delegates_to_compiled_graph(
-    inventory_client, monkeypatch
+    inventory_client, auth_headers, monkeypatch
 ):
     captured: dict = {}
     sentinel = object()
@@ -42,6 +50,7 @@ def test_agent_query_delegates_to_compiled_graph(
 
     response = inventory_client.post(
         "/agent/query",
+        headers=auth_headers,
         json={"question": "  How much is the 8-week programme?  "},
     )
 
@@ -55,7 +64,7 @@ def test_agent_query_delegates_to_compiled_graph(
 
 
 def test_agent_query_rejects_blank_question_without_running_graph(
-    inventory_client, monkeypatch
+    inventory_client, auth_headers, monkeypatch
 ):
     called = {"value": False}
 
@@ -65,8 +74,12 @@ def test_agent_query_rejects_blank_question_without_running_graph(
 
     monkeypatch.setattr(agent_router, "run_graph", fake_run_graph)
 
-    blank = inventory_client.post("/agent/query", json={"question": "   "})
-    missing = inventory_client.post("/agent/query", json={})
+    blank = inventory_client.post(
+        "/agent/query", headers=auth_headers, json={"question": "   "}
+    )
+    missing = inventory_client.post(
+        "/agent/query", headers=auth_headers, json={}
+    )
 
     assert blank.status_code == 422
     assert missing.status_code == 422
@@ -74,7 +87,7 @@ def test_agent_query_rejects_blank_question_without_running_graph(
 
 
 def test_agent_query_returns_honest_no_information_answer(
-    inventory_client, monkeypatch
+    inventory_client, auth_headers, monkeypatch
 ):
     monkeypatch.setattr(agent_router, "get_compiled_graph", lambda: object())
     monkeypatch.setattr(
@@ -87,7 +100,9 @@ def test_agent_query_returns_honest_no_information_answer(
     )
 
     response = inventory_client.post(
-        "/agent/query", json={"question": "What is the capital of France?"}
+        "/agent/query",
+        headers=auth_headers,
+        json={"question": "What is the capital of France?"},
     )
 
     assert response.status_code == 200
@@ -95,7 +110,7 @@ def test_agent_query_returns_honest_no_information_answer(
 
 
 def test_agent_query_maps_graph_failure_to_safe_503(
-    inventory_client, monkeypatch
+    inventory_client, auth_headers, monkeypatch
 ):
     monkeypatch.setattr(agent_router, "get_compiled_graph", lambda: object())
     monkeypatch.setattr(
@@ -107,7 +122,9 @@ def test_agent_query_maps_graph_failure_to_safe_503(
     )
 
     response = inventory_client.post(
-        "/agent/query", json={"question": "any question"}
+        "/agent/query",
+        headers=auth_headers,
+        json={"question": "any question"},
     )
 
     assert response.status_code == 503
@@ -116,7 +133,7 @@ def test_agent_query_maps_graph_failure_to_safe_503(
 
 
 def test_agent_query_end_to_end_with_real_graph_and_fake_rag(
-    inventory_client, monkeypatch
+    inventory_client, auth_headers, monkeypatch
 ):
     from services.support_agent import nodes
     from services.support_agent.graph import reset_compiled_graph
@@ -142,6 +159,7 @@ def test_agent_query_end_to_end_with_real_graph_and_fake_rag(
 
     response = inventory_client.post(
         "/agent/query",
+        headers=auth_headers,
         json={"question": "How much is the 8-week programme?"},
     )
 
@@ -152,7 +170,7 @@ def test_agent_query_end_to_end_with_real_graph_and_fake_rag(
 
 
 def test_agent_query_maps_unexpected_exception_to_safe_503(
-    inventory_client, monkeypatch
+    inventory_client, auth_headers, monkeypatch
 ):
     monkeypatch.setattr(agent_router, "get_compiled_graph", lambda: object())
 
@@ -162,9 +180,64 @@ def test_agent_query_maps_unexpected_exception_to_safe_503(
     monkeypatch.setattr(agent_router, "run_graph", boom)
 
     response = inventory_client.post(
-        "/agent/query", json={"question": "any question"}
+        "/agent/query",
+        headers=auth_headers,
+        json={"question": "any question"},
     )
 
     assert response.status_code == 503
     assert response.json() == {"detail": "Support agent unavailable"}
     assert "secret stack trace" not in response.text
+
+
+def test_agent_query_routes_to_inventory_and_answers(
+    inventory_client, auth_headers, monkeypatch
+):
+    from services.support_agent import nodes, routing
+    from services.support_agent.routing import (
+        ROUTE_INVENTORY,
+        SOURCE_INVENTORY,
+        RouteDecision,
+    )
+    from services.support_agent.tools.inventory import (
+        TOOL_FOUND as INV_FOUND,
+        InventoryLookupResult,
+        InventoryQuery,
+    )
+
+    decision = RouteDecision(
+        route=ROUTE_INVENTORY,
+        source_plan=(SOURCE_INVENTORY,),
+        inventory_query=InventoryQuery(name="Ergonomic mouse"),
+        policy_question="",
+        incident_question="",
+        inventory_question="stock?",
+    )
+    monkeypatch.setattr(routing, "classify_request", lambda question: decision)
+
+    record = {
+        "id": "3",
+        "name": "Ergonomic mouse",
+        "sku": "NXV-PER-001",
+        "category": "onboarding_equipment",
+        "office": "Valencia",
+        "programme_id": 3,
+        "min_stock": 10,
+        "current_stock": 30,
+    }
+    monkeypatch.setattr(
+        nodes.inventory_tool,
+        "lookup_inventory",
+        lambda query: InventoryLookupResult(INV_FOUND, [record]),
+    )
+
+    response = inventory_client.post(
+        "/agent/query",
+        headers=auth_headers,
+        json={"question": "Do we have stock of the Ergonomic mouse?"},
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert "30 units" in body["answer"]
+    assert body["run_id"]

@@ -11,14 +11,17 @@ import pytest
 SERVICES_DIR = Path(__file__).resolve().parents[2]
 BACKROOMS_ROOT = SERVICES_DIR.parent
 REPO_ROOT = BACKROOMS_ROOT.parent
-for candidate in (SERVICES_DIR, BACKROOMS_ROOT, REPO_ROOT):
+INVENTORY_ROOT = SERVICES_DIR / "Inventory-API"
+for candidate in (SERVICES_DIR, BACKROOMS_ROOT, REPO_ROOT, INVENTORY_ROOT):
     if str(candidate) not in sys.path:
         sys.path.insert(0, str(candidate))
 
-# No SQLite file and no LangSmith network calls during tests.
+# No SQLite file and no LangSmith network calls during tests. Routing uses the
+# deterministic heuristic unless a test explicitly opts into the LLM path.
 os.environ["AGENT_CHECKPOINT_DB"] = ""
 os.environ["LANGSMITH_TRACING"] = "false"
 os.environ["LANGCHAIN_TRACING_V2"] = "false"
+os.environ["AGENT_ROUTING_LLM_DISABLED"] = "1"
 
 
 @pytest.fixture(autouse=True)

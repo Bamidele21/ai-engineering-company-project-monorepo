@@ -1,38 +1,85 @@
 {
-  "trace_version": 1,
-  "run_id": "62612c5d-49be-4c8e-a2ea-b472ecc08a69",
-  "thread_id": "62612c5d-49be-4c8e-a2ea-b472ecc08a69",
+  "trace_version": 2,
+  "run_id": "7e501593-05d3-48ec-9a06-ab22e3bd0f6e",
+  "thread_id": "7e501593-05d3-48ec-9a06-ab22e3bd0f6e",
   "question": "How much does an 8-week corporate training programme cost for up to 15 people?",
-  "started_at": "2026-12-05T07:35:06.995584+00:00",
-  "finished_at": "2026-12-05T07:35:10.791464+00:00",
+  "started_at": "2026-12-05T16:05:59.747273+00:00",
+  "finished_at": "2026-12-05T16:06:08.090714+00:00",
   "outcome": "answered",
-  "answer": "An 8-week corporate training programme for up to 15 people starts at **$6,200 USD**.",
+  "answer": "An 8-week corporate training programme for up to 15 people starts at **$6,200**.",
   "error": null,
   "failed_node": null,
+  "route": "rag",
+  "source_plan": [
+    "rag"
+  ],
+  "sources": [
+    "rag"
+  ],
+  "incident_query": {
+    "incident_id": null,
+    "filters": {}
+  },
+  "inventory_query": {
+    "product_id": null,
+    "name": null,
+    "sku": null,
+    "category": null,
+    "office": null
+  },
+  "tool_result": null,
+  "inventory_result": null,
   "events": [
     {
       "seq": 0,
       "node": "receive_question",
-      "at": "2026-12-05T07:35:07.158838+00:00",
+      "at": "2026-12-05T16:05:59.973362+00:00",
       "question": "How much does an 8-week corporate training programme cost for up to 15 people?",
       "outcome": "received"
     },
     {
       "seq": 1,
+      "node": "classify_request",
+      "at": "2026-12-05T16:06:04.984790+00:00",
+      "route": "rag",
+      "source_plan": [
+        "rag"
+      ],
+      "policy_question": "How much does an 8-week corporate training programme cost for up to 15 people?",
+      "incident_question": "How much does an 8-week corporate training programme cost for up to 15 people?",
+      "inventory_question": "How much does an 8-week corporate training programme cost for up to 15 people?",
+      "outcome": "classified",
+      "incident_query": {
+        "incident_id": null,
+        "filters": {}
+      },
+      "inventory_query": {
+        "product_id": null,
+        "name": null,
+        "sku": null,
+        "category": null,
+        "office": null
+      }
+    },
+    {
+      "seq": 2,
       "node": "retrieve_context",
-      "at": "2026-12-05T07:35:09.712375+00:00",
+      "at": "2026-12-05T16:06:07.001473+00:00",
       "outcome": "retrieved",
       "context_count": 1,
       "source_documents": [
         "pricing-model"
+      ],
+      "sources": [
+        "rag"
       ]
     },
     {
-      "seq": 2,
+      "seq": 3,
       "node": "generate_answer",
-      "at": "2026-12-05T07:35:10.790951+00:00",
+      "at": "2026-12-05T16:06:08.089339+00:00",
       "outcome": "answered",
-      "answer": "An 8-week corporate training programme for up to 15 people starts at **$6,200 USD**."
+      "answer": "An 8-week corporate training programme for up to 15 people starts at **$6,200**."
     }
   ],
   "langsmith": {

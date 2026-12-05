@@ -1,15 +1,22 @@
 """Thin HTTP endpoint for the compiled support-agent graph.
 
-The router contains no retrieval or generation logic: it validates transport
-input, invokes the graph through the tracing runner, and maps outcomes to safe
-HTTP responses.
+The router contains no retrieval, routing, or tool logic: it validates transport
+input, authenticates the caller, invokes the graph through the tracing runner,
+and maps outcomes to safe HTTP responses.
+
+Sprint 2 adds the existing bearer authentication so live incident lookups are
+only available to authenticated staff, matching the incident manager's own
+authorization boundary.
 """
 
 from __future__ import annotations
 
 import logging
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
+
+from services.Supply_directory_API.auth.dependencies import get_current_user
+from services.Supply_directory_API.models import AuthenticatedUser
 
 from .graph import get_compiled_graph
 from .models import AgentQueryRequest, AgentQueryResponse
@@ -22,7 +29,10 @@ router = APIRouter(prefix="/agent", tags=["agent"])
 
 
 @router.post("/query", response_model=AgentQueryResponse)
-def answer_question(payload: AgentQueryRequest) -> AgentQueryResponse:
+def answer_question(
+    payload: AgentQueryRequest,
+    _current_user: AuthenticatedUser = Depends(get_current_user),
+) -> AgentQueryResponse:
     try:
         result = run_graph(get_compiled_graph(), payload.question)
     except ValueError as error:

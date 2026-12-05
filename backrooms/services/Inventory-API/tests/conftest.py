@@ -26,10 +26,12 @@ for candidate in (INVENTORY_ROOT, BACKROOMS_ROOT, REPO_ROOT):
 os.environ.setdefault("DATABASE_URL", "sqlite://")
 
 # Keep support-agent tests hermetic: in-memory checkpoints and no LangSmith
-# network calls unless a test explicitly opts in.
+# network calls unless a test explicitly opts in. Routing uses the deterministic
+# heuristic by default so the suite never calls the generation model.
 os.environ.setdefault("AGENT_CHECKPOINT_DB", "")
 os.environ.setdefault("LANGSMITH_TRACING", "false")
 os.environ.setdefault("LANGCHAIN_TRACING_V2", "false")
+os.environ.setdefault("AGENT_ROUTING_LLM_DISABLED", "1")
 
 from fastapi.testclient import TestClient  # noqa: E402
 from sqlalchemy import event  # noqa: E402

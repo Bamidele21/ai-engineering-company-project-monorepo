@@ -1,0 +1,91 @@
+{
+  "trace_version": 2,
+  "run_id": "e9110e8b-85f1-4637-baf6-0ee292984327",
+  "thread_id": "e9110e8b-85f1-4637-baf6-0ee292984327",
+  "question": "What is Nexova's standard headhunting fee?",
+  "started_at": "2026-12-05T16:06:15.834614+00:00",
+  "finished_at": "2026-12-05T16:06:19.984457+00:00",
+  "outcome": "answered",
+  "answer": "Nexova’s standard headhunting fee is **22% of the hired role’s gross annual salary**.",
+  "error": null,
+  "failed_node": null,
+  "route": "rag",
+  "source_plan": [
+    "rag"
+  ],
+  "sources": [
+    "rag"
+  ],
+  "incident_query": {
+    "incident_id": null,
+    "filters": {}
+  },
+  "inventory_query": {
+    "product_id": null,
+    "name": null,
+    "sku": null,
+    "category": null,
+    "office": null
+  },
+  "tool_result": null,
+  "inventory_result": null,
+  "events": [
+    {
+      "seq": 0,
+      "node": "receive_question",
+      "at": "2026-12-05T16:06:15.842757+00:00",
+      "question": "What is Nexova's standard headhunting fee?",
+      "outcome": "received"
+    },
+    {
+      "seq": 1,
+      "node": "classify_request",
+      "at": "2026-12-05T16:06:18.289237+00:00",
+      "route": "rag",
+      "source_plan": [
+        "rag"
+      ],
+      "policy_question": "What is Nexova's standard headhunting fee?",
+      "incident_question": "What is Nexova's standard headhunting fee?",
+      "inventory_question": "What is Nexova's standard headhunting fee?",
+      "outcome": "classified",
+      "incident_query": {
+        "incident_id": null,
+        "filters": {}
+      },
+      "inventory_query": {
+        "product_id": null,
+        "name": null,
+        "sku": null,
+        "category": null,
+        "office": null
+      }
+    },
+    {
+      "seq": 2,
+      "node": "retrieve_context",
+      "at": "2026-12-05T16:06:18.986617+00:00",
+      "outcome": "retrieved",
+      "context_count": 3,
+      "source_documents": [
+        "hiring-process-sla",
+        "pricing-model",
+        "service-lines"
+      ],
+      "sources": [
+        "rag"
+      ]
+    },
+    {
+      "seq": 3,
+      "node": "generate_answer",
+      "at": "2026-12-05T16:06:19.983901+00:00",
+      "outcome": "answered",
+      "answer": "Nexova’s standard headhunting fee is **22% of the hired role’s gross annual salary**."
+    }
+  ],
+  "langsmith": {
+    "tracing_enabled": true,
+    "project": "nexova-support-agent"
+  }
+}

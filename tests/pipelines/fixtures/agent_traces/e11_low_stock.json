@@ -1,0 +1,118 @@
+{
+  "trace_version": 2,
+  "run_id": "e0b3dd6f-c4c9-48ed-aa9f-922d1203434c",
+  "thread_id": "e0b3dd6f-c4c9-48ed-aa9f-922d1203434c",
+  "question": "How many A4 paper ream do we have in Valencia?",
+  "started_at": "2026-12-05T16:06:45.214887+00:00",
+  "finished_at": "2026-12-05T16:06:47.958145+00:00",
+  "outcome": "inventory_found",
+  "answer": "A4 paper ream (NXV-OFF-001) currently has **9 units** at Valencia (minimum 10). That is at or below the minimum — consider reordering.",
+  "error": null,
+  "failed_node": null,
+  "route": "inventory",
+  "source_plan": [
+    "inventory"
+  ],
+  "sources": [
+    "inventory"
+  ],
+  "incident_query": {
+    "incident_id": null,
+    "filters": {}
+  },
+  "inventory_query": {
+    "product_id": null,
+    "name": "A4 paper ream",
+    "sku": null,
+    "category": null,
+    "office": "Valencia"
+  },
+  "tool_result": null,
+  "inventory_result": {
+    "outcome": "found",
+    "count": 1,
+    "records": [
+      {
+        "id": "5",
+        "name": "A4 paper ream",
+        "sku": "NXV-OFF-001",
+        "category": "onboarding_equipment",
+        "office": "Valencia",
+        "programme_id": 3,
+        "min_stock": 10,
+        "current_stock": 9
+      }
+    ],
+    "error": null
+  },
+  "events": [
+    {
+      "seq": 0,
+      "node": "receive_question",
+      "at": "2026-12-05T16:06:45.223160+00:00",
+      "question": "How many A4 paper ream do we have in Valencia?",
+      "outcome": "received"
+    },
+    {
+      "seq": 1,
+      "node": "classify_request",
+      "at": "2026-12-05T16:06:47.659446+00:00",
+      "route": "inventory",
+      "source_plan": [
+        "inventory"
+      ],
+      "policy_question": "How many A4 paper ream do we have in Valencia?",
+      "incident_question": "How many A4 paper ream do we have in Valencia?",
+      "inventory_question": "How many A4 paper ream do we have in Valencia?",
+      "outcome": "classified",
+      "incident_query": {
+        "incident_id": null,
+        "filters": {}
+      },
+      "inventory_query": {
+        "product_id": null,
+        "name": "A4 paper ream",
+        "sku": null,
+        "category": null,
+        "office": "Valencia"
+      }
+    },
+    {
+      "seq": 2,
+      "node": "lookup_inventory",
+      "at": "2026-12-05T16:06:47.955321+00:00",
+      "outcome": "inventory_found",
+      "inventory_result": {
+        "outcome": "found",
+        "count": 1,
+        "records": [
+          {
+            "id": "5",
+            "name": "A4 paper ream",
+            "sku": "NXV-OFF-001",
+            "category": "onboarding_equipment",
+            "office": "Valencia",
+            "programme_id": 3,
+            "min_stock": 10,
+            "current_stock": 9
+          }
+        ],
+        "error": null
+      },
+      "sources": [
+        "inventory"
+      ]
+    },
+    {
+      "seq": 3,
+      "node": "render_inventory",
+      "at": "2026-12-05T16:06:47.957496+00:00",
+      "outcome": "inventory_found",
+      "answer": "A4 paper ream (NXV-OFF-001) currently has **9 units** at Valencia (minimum 10). That is at or below the minimum — consider reordering."
+    }
+  ],
+  "langsmith": {
+    "tracing_enabled": true,
+    "project": "nexova-support-agent"
+  }
+}

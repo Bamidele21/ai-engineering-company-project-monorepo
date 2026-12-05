@@ -1,0 +1,70 @@
+{
+  "trace_version": 2,
+  "run_id": "9b6a32aa-2507-4993-9130-2c87056d8060",
+  "thread_id": "9b6a32aa-2507-4993-9130-2c87056d8060",
+  "question": "What is the status of ticket 482?",
+  "started_at": "2026-12-05T16:06:19.987323+00:00",
+  "finished_at": "2026-12-05T16:06:22.698395+00:00",
+  "outcome": "clarification",
+  "answer": "To look up an incident I need its UUID (a 36-character identifier), or supported filters such as status, origin, branch, or category. For stock, tell me the product name or SKU. A legacy ticket number like '482' can't be looked up directly, and I won't guess an identifier.",
+  "error": null,
+  "failed_node": null,
+  "route": "clarify",
+  "source_plan": [],
+  "sources": [],
+  "incident_query": {
+    "incident_id": null,
+    "filters": {}
+  },
+  "inventory_query": {
+    "product_id": null,
+    "name": null,
+    "sku": null,
+    "category": null,
+    "office": null
+  },
+  "tool_result": null,
+  "inventory_result": null,
+  "events": [
+    {
+      "seq": 0,
+      "node": "receive_question",
+      "at": "2026-12-05T16:06:19.989817+00:00",
+      "question": "What is the status of ticket 482?",
+      "outcome": "received"
+    },
+    {
+      "seq": 1,
+      "node": "classify_request",
+      "at": "2026-12-05T16:06:22.696511+00:00",
+      "route": "clarify",
+      "source_plan": [],
+      "policy_question": "What is the status of ticket 482?",
+      "incident_question": "What is the status of ticket 482? Please provide the ticket's UUID.",
+      "inventory_question": "What is the status of ticket 482?",
+      "outcome": "classified",
+      "incident_query": {
+        "incident_id": null,
+        "filters": {}
+      },
+      "inventory_query": {
+        "product_id": null,
+        "name": null,
+        "sku": null,
+        "category": null,
+        "office": null
+      }
+    },
+    {
+      "seq": 2,
+      "node": "request_clarification",
+      "at": "2026-12-05T16:06:22.697892+00:00",
+      "outcome": "clarification",
+      "answer": "To look up an incident I need its UUID (a 36-character identifier), or supported filters such as status, origin, branch, or category. For stock, tell me the product name or SKU. A legacy ticket number like '482' can't be looked up directly, and I won't guess an identifier."
+    }
+  ],
+  "langsmith": {
+    "tracing_enabled": true,
+    "project": "nexova-support-agent"
+  }
+}

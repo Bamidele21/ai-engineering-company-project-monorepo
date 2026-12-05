@@ -1,0 +1,142 @@
+{
+  "trace_version": 2,
+  "run_id": "c6dfb72f-470a-455a-890e-6eb9f0016770",
+  "thread_id": "c6dfb72f-470a-455a-890e-6eb9f0016770",
+  "question": "What is the minimum customer support outsourcing contract, and do we have the Ergonomic mouse in stock?",
+  "started_at": "2026-12-05T16:06:36.539874+00:00",
+  "finished_at": "2026-12-05T16:06:42.973249+00:00",
+  "outcome": "composed",
+  "answer": "The minimum customer support outsourcing contract is **6 months** and **5 agents**. The fee is **$1,800–$2,400 per agent per month**, depending on specialization and support language. Early cancellation carries a penalty equal to one month’s fee.\n\nErgonomic mouse (NXV-PER-001) currently has **30 units** at Valencia (minimum 10).",
+  "error": null,
+  "failed_node": null,
+  "route": "rag+inventory",
+  "source_plan": [
+    "rag",
+    "inventory"
+  ],
+  "sources": [
+    "rag",
+    "inventory"
+  ],
+  "incident_query": {
+    "incident_id": null,
+    "filters": {}
+  },
+  "inventory_query": {
+    "product_id": null,
+    "name": "Ergonomic mouse",
+    "sku": null,
+    "category": null,
+    "office": null
+  },
+  "tool_result": null,
+  "inventory_result": {
+    "outcome": "found",
+    "count": 1,
+    "records": [
+      {
+        "id": "3",
+        "name": "Ergonomic mouse",
+        "sku": "NXV-PER-001",
+        "category": "onboarding_equipment",
+        "office": "Valencia",
+        "programme_id": 3,
+        "min_stock": 10,
+        "current_stock": 30
+      }
+    ],
+    "error": null
+  },
+  "events": [
+    {
+      "seq": 0,
+      "node": "receive_question",
+      "at": "2026-12-05T16:06:36.543258+00:00",
+      "question": "What is the minimum customer support outsourcing contract, and do we have the Ergonomic mouse in stock?",
+      "outcome": "received"
+    },
+    {
+      "seq": 1,
+      "node": "classify_request",
+      "at": "2026-12-05T16:06:38.893070+00:00",
+      "route": "rag+inventory",
+      "source_plan": [
+        "rag",
+        "inventory"
+      ],
+      "policy_question": "What is the minimum customer support outsourcing contract?",
+      "incident_question": "What is the minimum customer support outsourcing contract, and do we have the Ergonomic mouse in stock?",
+      "inventory_question": "Do we have the Ergonomic mouse in stock?",
+      "outcome": "classified",
+      "incident_query": {
+        "incident_id": null,
+        "filters": {}
+      },
+      "inventory_query": {
+        "product_id": null,
+        "name": "Ergonomic mouse",
+        "sku": null,
+        "category": null,
+        "office": null
+      }
+    },
+    {
+      "seq": 2,
+      "node": "retrieve_context",
+      "at": "2026-12-05T16:06:39.676003+00:00",
+      "outcome": "retrieved",
+      "context_count": 2,
+      "source_documents": [
+        "pricing-model",
+        "service-lines"
+      ],
+      "sources": [
+        "rag"
+      ]
+    },
+    {
+      "seq": 3,
+      "node": "generate_answer",
+      "at": "2026-12-05T16:06:42.658941+00:00",
+      "outcome": "answered",
+      "answer": "The minimum customer support outsourcing contract is **6 months** and **5 agents**. The fee is **$1,800–$2,400 per agent per month**, depending on specialization and support language. Early cancellation carries a penalty equal to one month’s fee."
+    },
+    {
+      "seq": 4,
+      "node": "lookup_inventory",
+      "at": "2026-12-05T16:06:42.970909+00:00",
+      "inventory_result": {
+        "outcome": "found",
+        "count": 1,
+        "records": [
+          {
+            "id": "3",
+            "name": "Ergonomic mouse",
+            "sku": "NXV-PER-001",
+            "category": "onboarding_equipment",
+            "office": "Valencia",
+            "programme_id": 3,
+            "min_stock": 10,
+            "current_stock": 30
+          }
+        ],
+        "error": null
+      },
+      "sources": [
+        "rag",
+        "inventory"
+      ]
+    },
+    {
+      "seq": 5,
+      "node": "compose_answer",
+      "at": "2026-12-05T16:06:42.972493+00:00",
+      "outcome": "composed",
+      "answer": "The minimum customer support outsourcing contract is **6 months** and **5 agents**. The fee is **$1,800–$2,400 per agent per month**, depending on specialization and support language. Early cancellation carries a penalty equal to one month’s fee.\n\nErgonomic mouse (NXV-PER-001) currently has **30 units** at Valencia (minimum 10)."
+    }
+  ],
+  "langsmith": {
+    "tracing_enabled": true,
+    "project": "nexova-support-agent"
+  }
+}

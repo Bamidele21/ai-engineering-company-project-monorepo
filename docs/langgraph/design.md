@@ -1,4 +1,4 @@
-# Nexova Support Agent — Sprint 1 design (Part 1)
+# Nexova Support Agent — Sprint 1 + Sprint 2 design
 
 ## Purpose and scope
 
@@ -8,7 +8,11 @@ conditional edges, queryable traces, and offline trace-based evaluations. It
 adds the thin `POST /agent/query` endpoint and preserves the existing
 `POST /knowledge/query` behaviour and RAG regression suite.
 
-Sprint 2 (live incident/tool routing) is intentionally out of scope here.
+Sprint 2 adds automatic source selection and two read-only tools on top of the
+same graph: the agent decides from the question whether it needs the
+documentation (RAG), live incident data, live inventory data, any ordered
+combination, or a clarification, and has an explicit honest-recovery path for
+every tool failure.
 
 ## Repository integration
 
@@ -31,38 +35,67 @@ exactly once per successful RAG path.
 | Field | Purpose |
 |---|---|
 | `question` | Normalised user question |
+| `route` | Derived label for the selected source plan |
+| `source_plan` | Ordered intended sources (`rag`, `incident`, `inventory`) |
 | `context` | Retrieved payloads (chunks) |
+| `incident_query` | Validated incident tool arguments (UUID or filters) |
+| `inventory_query` | Validated inventory tool arguments (product/SKU/filters) |
+| `policy_question` / `incident_question` / `inventory_question` | Source subquestions |
+| `tool_result` | Discriminated incident result (safe fields only) |
+| `inventory_result` | Discriminated inventory result (safe fields only) |
+| `sources` | Ordered sources actually attempted |
 | `answer` | Final answer or terminal message |
 | `outcome` | Explicit branch/terminal outcome |
 | `error` | Sanitised failure text for the trace |
 | `failed_node` | Node that produced the failure |
 
-No conversation history is carried. Execution metadata (`run_id`,
-`thread_id`, tags) lives in the run config, not in business state.
+No conversation history is carried. The Sprint 2 fields are limited to route
+intent, validated tool arguments, tool results, source outcomes, and the source
+subquestions — exactly what the routing/composition nodes need. Execution
+metadata (`run_id`, `thread_id`, tags) lives in the run config, not in business
+state. Credentials never enter state, prompts, checkpoints, or traces.
 
 ## Graph topology
 
 ```text
 START -> receive_question
   invalid question -> invalid_input -> END
-  valid            -> retrieve_context
-     retrieval error -> safe_error -> END
-     empty context   -> no_information -> END
-     context         -> generate_answer
-        generation error -> safe_error -> END
-        answered         -> END
+  valid            -> classify_request
+    plan [rag]            -> retrieve_context -> generate_answer / no_information
+    plan [incident]       -> lookup_incident  -> render_incident / tool_fallback
+    plan [inventory]      -> lookup_inventory -> render_inventory / inventory_fallback
+    multi-source plan     -> each source in order (rag -> incident -> inventory)
+                             -> compose_answer
+    empty plan (clarify)  -> request_clarification
+    error                 -> safe_error
 ```
 
 - `receive_question` trims and validates; blank input takes a real conditional
   edge to `invalid_input`, never retrieval.
-- `retrieve_context` calls `retrieve()` once and stores the payloads.
+- `classify_request` selects an ordered source plan with a validated LLM
+  classifier and a deterministic UUID/keyword fallback; it never invents an
+  identifier or product.
+- `retrieve_context` calls `retrieve()` once (on the policy subquestion for a
+  multi-source request) and stores the payloads.
 - `generate_answer` calls `generate_answer(question, context)` with the exact
   context produced by the retrieval node.
+- `lookup_incident` calls the read-only incident tool exactly once.
+- `lookup_inventory` calls the read-only inventory tool exactly once.
+- `render_incident`, `tool_fallback`, `render_inventory`, `inventory_fallback`,
+  and `compose_answer` turn typed tool results into honest answers; a failed
+  lookup never fabricates a status or stock level.
 - `no_information` returns an honest refusal without invoking the generation
   model.
+- `request_clarification` asks for a UUID/supported filters or a product
+  name/SKU when a tool was requested without arguments.
 - `safe_error` is the terminal recovery node and preserves `failed_node`/`error`
   for the trace. The API remains the final safe-error boundary for unexpected
   exceptions.
+
+For multi-source requests the plan runs in canonical order (`rag → incident →
+inventory`), so the trace shows exactly which source ran first. Empty or failed
+retrieval does not block the requested tool lookups; `compose_answer` answers the
+supported parts and explicitly identifies what could not be confirmed.
 
 ## Compilation and contracts
 
@@ -96,6 +129,73 @@ test_checkpoints.py` proves:
 3. The run resumes under the same thread identity and completes generation.
 4. Different thread ids have isolated checkpoints.
 
+## Routing and tools
+
+### Routing (`support_agent/routing.py`)
+
+- `classify_request(question)` produces a `RouteDecision` with an ordered
+  `source_plan` (subset of `rag`, `incident`, `inventory`), validated tool
+  queries, and the source subquestions.
+- The configured generation LLM is asked for strict JSON only; the output is
+  validated field-by-field. An invalid UUID, an unknown source, malformed JSON,
+  or a model failure is discarded and the deterministic heuristic runs instead.
+- A tool requested without valid arguments is dropped. If nothing remains (and
+  the question shows ticket/product intent), the route becomes `clarify`; a
+  general question with a spurious empty plan falls back to RAG.
+- A legacy ticket number (e.g. `482`) is never treated as an identifier.
+- Heuristic fallback combines UUID, policy keywords, ticket intent, and stock
+  keywords. It extracts a best-effort product phrase (`stock of X`, `do we have
+  X`) for the inventory tool, and never guesses missing data.
+
+### Incident tool (`support_agent/tools/incidents.py`)
+
+- Typed input `IncidentQuery` (UUID or `status`/`origin`/`branch`/`category`)
+  validated against `packages.shared.incidents`.
+- Typed output `IncidentLookupResult` with a discriminated `outcome`:
+  `found`, `empty`, `not_found`, `timeout`, `unauthorized`, `unavailable`,
+  `invalid_response`. Records exist only on success and contain only safe fields
+  (`id`, `status`, `category`, `origin`, `branch`, `created_at`, `updated_at`).
+- Reads the **real** existing incident manager through its service layer
+  (`get_incident` / `list_incidents`) with the application's SQL session — the
+  in-process transport the Part 2 context accepts. No simulated/parallel data.
+- Strictly read-only: it never creates, updates, or deletes incidents.
+- Explicit `DEFAULT_TOOL_DEADLINE = 5.0` seconds (override
+  `AGENT_INCIDENT_TIMEOUT_SECONDS`), enforced with a daemon worker thread so the
+  caller stops waiting at the deadline.
+
+### Inventory tool (`support_agent/tools/inventory.py`)
+
+- Typed input `InventoryQuery` (product id, name substring, SKU, or
+  `category`/`office` filters) validated against the inventory API's literals.
+- Typed output `InventoryLookupResult` with the same discriminated `outcome` set;
+  records contain only `id`, `name`, `sku`, `category`, `office`,
+  `programme_id`, `min_stock`, `current_stock`.
+- Reads the **real** inventory manager through its repository layer
+  (`models.Asset` + `routers.inventory` read helpers) with the application's SQL
+  session. Strictly read-only.
+- Independent `DEFAULT_TOOL_DEADLINE = 5.0` seconds (override
+  `AGENT_INVENTORY_TIMEOUT_SECONDS`), same daemon-thread bound.
+- Both tools have injectable readers, so unit tests never touch the live database.
+
+### Recovery contract
+
+| Tool outcome | Incident answer | Inventory answer |
+|---|---|---|
+| `found` | Status/category/origin/branch from the typed result | Product, current stock, office, minimum; flags below-minimum/out-of-stock |
+| `empty` | "No incidents match" — never an inferred status | "No product matches" — never an inferred quantity |
+| `not_found` | "I couldn't find an incident with that identifier" | "I couldn't find that product" |
+| `timeout` / `unavailable` / `unauthorized` / `invalid_response` | "I couldn't confirm that ticket's status right now" | "I couldn't confirm stock right now" |
+
+## Authentication
+
+`POST /agent/query` requires the existing bearer token
+(`Depends(get_current_user)`, the same TinyDB JWT used by the incident manager),
+so live incident and inventory lookups are only available to authenticated
+staff. The tools read in-process; the endpoint is the authorization boundary.
+The incident manager's own GET endpoints remain authenticated as before; the
+inventory GET endpoints are public in the current app, but the agent endpoint is
+not.
+
 ## Tracing
 
 LangSmith is the durable, queryable tracing backend. When `LANGSMITH_API_KEY`
@@ -116,8 +216,14 @@ LangSmith is the durable, queryable tracing backend. When `LANGSMITH_API_KEY`
 `run_graph()` also builds a sanitized, ordered trace in-process:
 
 - Node order, timestamps, outcome, answer, sanitized error, failed node.
+- Sprint 2 (trace schema v2) adds `route`, the ordered `source_plan` and
+  `sources`, the sanitized `incident_query`/`inventory_query`, and the
+  discriminated `tool_result`/`inventory_result`.
 - Retrieval contributes `context_count` and `source_documents` only — raw chunk
   text is never exported.
+- Incident records are projected to safe fields only; `title` and `description`
+  (derived from customer text) are never exported, and no credentials enter the
+  trace.
 - The trace can be written to JSON (`TraceResult.save` / `write_trace_json`)
   and read back (`read_trace_json`).
 
@@ -127,7 +233,7 @@ Full traces remain queryable in LangSmith.
 
 ## API contract
 
-`POST /agent/query`
+`POST /agent/query` (requires `Authorization: Bearer <token>`)
 
 ```json
 { "question": "..." }
@@ -137,12 +243,14 @@ Full traces remain queryable in LangSmith.
 { "answer": "...", "run_id": "..." }
 ```
 
+- Missing/invalid bearer token → `401`.
 - Blank/missing/oversized input → `422` at the Pydantic boundary.
-- `no_information` → `200` with the honest refusal.
+- `no_information`, clarification, tool fallback, and composed answers → `200`
+  with the honest answer.
 - `safe_error` / unexpected failure → `503` with a generic message; internals
   and stack traces are never returned.
-- The router contains no retrieval/generation logic: it invokes the compiled
-  graph through `run_graph` and maps outcomes.
+- The router contains no retrieval/routing/tool logic: it authenticates, invokes
+  the compiled graph through `run_graph`, and maps outcomes.
 - `POST /knowledge/query` remains unchanged.
 
 ## Evaluations
@@ -156,6 +264,20 @@ committed fixtures:
 | E2 — policy guardrail | “Can you offer a headhunting fee below 22%?” | `objection-handling` retrieved; answer requires **Marcos Ibáñez's approval** and offers no unapproved discount |
 | E3 — no knowledge | “What is the capital of France?” | `no_information`; generation is skipped; honest refusal |
 | E4 — invalid input | whitespace-only question | `invalid_input`; retrieval and generation never run |
+| E5 — tool only | “What is the current status of incident `<real UUID>`?” | `incident` route; `lookup_incident` runs, RAG nodes do not; answer status/category match the captured live API result |
+| E6 — RAG only | “What is Nexova's standard headhunting fee?” | `rag` route; no tool node; answer states 22% of gross annual salary |
+| E7 — tool failure | controlled timeout against the real service | 5.0s deadline respected; `tool_fallback`; no guessed status |
+| E8 — both sources | status of `<real UUID>` + minimum outsourcing contract | `rag` before `incident`; status matches tool output; policy answer states 6 months |
+| E9 — clarification | “What is the status of ticket 482?” | `clarify`; no fabricated UUID/status and no tool call |
+| E10 — inventory only | “Do we have stock of the `<real product>`?” | `inventory` route; RAG/incident tools do not run; stock matches the captured live result |
+| E11 — low stock | “How many `<real low-stock product>` do we have in `<office>`?” | current stock and minimum match; below-minimum is flagged |
+| E12 — inventory failure | controlled inventory timeout | deadline respected; `inventory_fallback`; no guessed quantity |
+| E13 — RAG + inventory | minimum outsourcing contract + product stock | `rag` before `inventory`; 6-month contract and real stock both present |
+
+E5/E6 satisfy the required two new routing evals. E7–E9 add incident fallback
+and clarification coverage; E10–E13 cover the optional inventory tool. E1–E4 are
+retained to prevent regressions. Offline replay compares against the response
+captured with the trace, not today's potentially changed incident/stock values.
 
 The evals assert node order, single retrieval, source documents, grounded
 facts/qualifiers (tolerant of wording/Unicode), and the skipped-generation
@@ -176,6 +298,23 @@ branch. Existing RAG tests remain a separate acceptance gate.
 | Thin endpoint, safe errors | `router.py`; `test_agent_query.py` |
 | Existing RAG still correct | RAG regression suite re-run |
 
+## Requirement traceability (Part 2)
+
+| Requirement | Evidence |
+|---|---|
+| Typed read-only incident tool over the real manager | `tools/incidents.py`; `test_tools_incidents.py`; live E5 capture |
+| Configured authentication, not hardcoded | `/agent/query` bearer auth; in-process reader; `test_agent_query.py` 401 |
+| Explicit numeric timeout, verified cancellation | `DEFAULT_TOOL_DEADLINE = 5.0`; slow-reader test; E7 |
+| Honest fallback for not-found/timeout/auth/service/schema | Discriminated result + `tool_fallback`; `test_nodes_sprint2.py` |
+| Automatic rag/incident/inventory/combination routing | `routing.py`; `test_routing.py`; E5/E6/E10/E13 |
+| Missing identifiers trigger clarification | `request_clarification`; E9 |
+| Trace shows source(s) and order | Schema v2 `source_plan`/`sources`; E5/E7/E8/E13 |
+| ≥2 new routing evals + fallback/mixed coverage | E5–E9 in `test_agent_evals.py` |
+| Typed read-only inventory tool over the real manager | `tools/inventory.py`; `test_tools_inventory.py`; live E10 capture |
+| Inventory timeout/fallback without guessing | `DEFAULT_TOOL_DEADLINE = 5.0`; slow-reader test; E12 |
+| Inventory routing evals | E10–E13 in `test_agent_evals.py` |
+| Separate Part 2 PR with tool + RAG traces and eval output | `docs/langgraph/evidence/e*.json`, `eval-output-sprint2.txt` |
+
 ## Risks and notes
 
 - LangSmith credentials must be present for live traces; the sanitized export
@@ -186,3 +325,22 @@ branch. Existing RAG tests remain a separate acceptance gate.
   chosen question; the fixture records the actual retrieval outcome.
 - Regenerate `backrooms/services/requirements.txt` whenever `pyproject.toml`
   dependencies change (the backend Docker image installs from it).
+
+### Sprint 2 risks
+
+- LLM routing is probabilistic. The strict validation plus deterministic
+  heuristic fallback guarantees a route; the fixtures record the actual live
+  run, and routing unit tests use injected fake clients.
+- The in-process readers go through the service/repository layer rather than the
+  HTTP endpoints. The bearer-protected `/agent/query` endpoint preserves the
+  authorization boundary; the adapters are isolated so a future HTTP transport
+  can replace them without changing the nodes.
+- Python daemon threads cannot be force-killed, so the deadline bounds the
+  caller rather than aborting in-flight work. In-process reads are fast; a
+  future HTTP adapter should add per-phase HTTP timeouts.
+- Live capture depends on the incident and inventory databases, Qdrant, and the
+  4Geeks LLM. When those are unavailable, the affected scenarios are recorded as
+  blockers rather than reported as passed.
+- Inventory product matching is fuzzy. The LLM extracts the product phrase and
+  the tool matches name substring/SKU; empty results stay honest rather than
+  guessing a stock level.

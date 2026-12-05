@@ -24,7 +24,7 @@ def test_receive_question_trims_valid_input():
         "question": "How much is training?",
         "outcome": OUTCOME_RECEIVED,
     }
-    assert nodes.route_after_receive(update) == "retrieve_context"
+    assert nodes.route_after_receive(update) == "classify_request"
 
 
 @pytest.mark.parametrize("blank", ["", "   ", None])

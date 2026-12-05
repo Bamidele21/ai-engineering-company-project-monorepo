@@ -33,17 +33,20 @@ def test_run_graph_records_ordered_sanitized_events(monkeypatch):
     nodes_run = [event["node"] for event in result.trace["events"]]
     assert nodes_run == [
         "receive_question",
+        "classify_request",
         "retrieve_context",
         "generate_answer",
     ]
-    retrieve_event = result.trace["events"][1]
+    retrieve_event = result.trace["events"][2]
     assert retrieve_event["context_count"] == 1
     assert retrieve_event["source_documents"] == ["pricing-model"]
     assert "text" not in retrieve_event
     assert "starting at 6,200 USD" not in json.dumps(result.trace["events"])
     assert result.outcome == OUTCOME_ANSWERED
     assert result.trace["run_id"] == result.run_id
-    assert result.trace["trace_version"] == 1
+    assert result.trace["trace_version"] == 2
+    assert result.trace["route"] == "rag"
+    assert result.trace["sources"] == ["rag"]
 
 
 def test_failed_generation_is_traced_with_failed_node(monkeypatch):
@@ -102,3 +105,54 @@ def test_evidence_dir_resolves_repo_relative(monkeypatch):
 
     assert path.is_absolute()
     assert path.as_posix().endswith("docs/langgraph/evidence")
+
+
+def test_inventory_trace_is_ordered_and_sanitized(monkeypatch):
+    from services.support_agent import routing as routing_module
+    from services.support_agent.routing import (
+        ROUTE_INVENTORY,
+        SOURCE_INVENTORY,
+        RouteDecision,
+    )
+    from services.support_agent.tools.inventory import (
+        TOOL_FOUND as INV_FOUND,
+        InventoryLookupResult,
+        InventoryQuery,
+    )
+
+    decision = RouteDecision(
+        route=ROUTE_INVENTORY,
+        source_plan=(SOURCE_INVENTORY,),
+        inventory_query=InventoryQuery(name="Ergonomic mouse"),
+        policy_question="",
+        incident_question="",
+        inventory_question="stock?",
+    )
+    monkeypatch.setattr(routing_module, "classify_request", lambda q: decision)
+
+    record = {
+        "id": "3",
+        "name": "Ergonomic mouse",
+        "sku": "NXV-PER-001",
+        "category": "onboarding_equipment",
+        "office": "Valencia",
+        "programme_id": 3,
+        "min_stock": 10,
+        "current_stock": 30,
+        "internal_note": "canary",
+    }
+    monkeypatch.setattr(
+        nodes.inventory_tool,
+        "lookup_inventory",
+        lambda query: InventoryLookupResult(INV_FOUND, [record]),
+    )
+
+    result = run_graph(_graph(), "Do we have stock of the Ergonomic mouse?")
+
+    assert result.trace["sources"] == ["inventory"]
+    assert result.trace["source_plan"] == ["inventory"]
+    assert result.trace["inventory_result"]["outcome"] == "found"
+    assert result.trace["inventory_result"]["records"][0]["current_stock"] == 30
+    blob = json.dumps(result.trace)
+    assert "internal_note" not in blob
+    assert "canary" not in blob

@@ -1,0 +1,140 @@
+{
+  "trace_version": 2,
+  "run_id": "f9fcf41e-e5a8-49b7-b8a2-613acad13265",
+  "thread_id": "f9fcf41e-e5a8-49b7-b8a2-613acad13265",
+  "question": "What is the status of incident deaddc73-357d-4050-a6b1-7be02ddee095, and what is the minimum support outsourcing contract?",
+  "started_at": "2026-12-05T16:06:25.256639+00:00",
+  "finished_at": "2026-12-05T16:06:31.079706+00:00",
+  "outcome": "composed",
+  "answer": "The minimum contract term is **6 months**, with a minimum team size of **5 agents**. Early cancellation carries a penalty equal to one month’s fee.\n\nIncident deaddc73-357d-4050-a6b1-7be02ddee095 is currently **resolved** (category: process_error; origin: customer; branch: central).",
+  "error": null,
+  "failed_node": null,
+  "route": "both",
+  "source_plan": [
+    "rag",
+    "incident"
+  ],
+  "sources": [
+    "rag",
+    "incident"
+  ],
+  "incident_query": {
+    "incident_id": "deaddc73-357d-4050-a6b1-7be02ddee095",
+    "filters": {}
+  },
+  "inventory_query": {
+    "product_id": null,
+    "name": null,
+    "sku": null,
+    "category": null,
+    "office": null
+  },
+  "tool_result": {
+    "outcome": "found",
+    "count": 1,
+    "records": [
+      {
+        "id": "deaddc73-357d-4050-a6b1-7be02ddee095",
+        "status": "resolved",
+        "category": "process_error",
+        "origin": "customer",
+        "branch": "central",
+        "created_at": "2024-01-31T00:00:00+00:00",
+        "updated_at": "2024-01-31T00:00:00+00:00"
+      }
+    ],
+    "error": null
+  },
+  "inventory_result": null,
+  "events": [
+    {
+      "seq": 0,
+      "node": "receive_question",
+      "at": "2026-12-05T16:06:25.259253+00:00",
+      "question": "What is the status of incident deaddc73-357d-4050-a6b1-7be02ddee095, and what is the minimum support outsourcing contract?",
+      "outcome": "received"
+    },
+    {
+      "seq": 1,
+      "node": "classify_request",
+      "at": "2026-12-05T16:06:27.724045+00:00",
+      "route": "both",
+      "source_plan": [
+        "rag",
+        "incident"
+      ],
+      "policy_question": "What is the minimum support outsourcing contract?",
+      "incident_question": "What is the status of incident deaddc73-357d-4050-a6b1-7be02ddee095?",
+      "inventory_question": "<not needed>",
+      "outcome": "classified",
+      "incident_query": {
+        "incident_id": "deaddc73-357d-4050-a6b1-7be02ddee095",
+        "filters": {}
+      },
+      "inventory_query": {
+        "product_id": null,
+        "name": null,
+        "sku": null,
+        "category": null,
+        "office": null
+      }
+    },
+    {
+      "seq": 2,
+      "node": "retrieve_context",
+      "at": "2026-12-05T16:06:28.393232+00:00",
+      "outcome": "retrieved",
+      "context_count": 2,
+      "source_documents": [
+        "pricing-model",
+        "service-lines"
+      ],
+      "sources": [
+        "rag"
+      ]
+    },
+    {
+      "seq": 3,
+      "node": "generate_answer",
+      "at": "2026-12-05T16:06:30.853876+00:00",
+      "outcome": "answered",
+      "answer": "The minimum contract term is **6 months**, with a minimum team size of **5 agents**. Early cancellation carries a penalty equal to one month’s fee."
+    },
+    {
+      "seq": 4,
+      "node": "lookup_incident",
+      "at": "2026-12-05T16:06:31.068345+00:00",
+      "tool_result": {
+        "outcome": "found",
+        "count": 1,
+        "records": [
+          {
+            "id": "deaddc73-357d-4050-a6b1-7be02ddee095",
+            "status": "resolved",
+            "category": "process_error",
+            "origin": "customer",
+            "branch": "central",
+            "created_at": "2024-01-31T00:00:00+00:00",
+            "updated_at": "2024-01-31T00:00:00+00:00"
+          }
+        ],
+        "error": null
+      },
+      "sources": [
+        "rag",
+        "incident"
+      ]
+    },
+    {
+      "seq": 5,
+      "node": "compose_answer",
+      "at": "2026-12-05T16:06:31.076467+00:00",
+      "outcome": "composed",
+      "answer": "The minimum contract term is **6 months**, with a minimum team size of **5 agents**. Early cancellation carries a penalty equal to one month’s fee.\n\nIncident deaddc73-357d-4050-a6b1-7be02ddee095 is currently **resolved** (category: process_error; origin: customer; branch: central)."
+    }
+  ],
+  "langsmith": {
+    "tracing_enabled": true,
+    "project": "nexova-support-agent"
+  }
+}
