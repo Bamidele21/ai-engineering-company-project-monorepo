@@ -1,5 +1,27 @@
 # Progress
 
+# RAG knowledge base — fix: container dropped 4GEEKS_* env vars (2026-12-04)
+
+Symptom: the backoffice `/knowledge` page returned `503 Knowledge base unavailable`, even though host-side RAG queries and the Qdrant collection were healthy.
+
+Root cause (two stacked issues):
+1. The running `inventory-api` container was five weeks old: its image predated the RAG dependencies (`openai`, `qdrant-client`) and it had not been recreated after the `.env` / Compose changes. Fixed by rebuilding and recreating the service.
+2. After the rebuild, `/proc/1/environ` had the `4GEEKS_*` variables but the uvicorn processes did not. The four names start with a digit, and POSIX `sh` silently drops environment variables whose names are not valid shell identifiers when spawning a child. The service launched uvicorn via `sh -c "cd … && uvicorn …"`, so the credentials never reached the server. `QDRANT_URL` survived because it starts with a letter.
+
+Fix:
+1. `docker-compose.yml` `inventory-api` now uses exec-form `command` (`uvicorn main:app …`) with `working_dir: /app/backrooms/services/Inventory-API`, removing the shell intermediary so every `4GEEKS_*` variable reaches uvicorn and its reloader child.
+2. Rebuilt the image (installs the RAG deps from `requirements.txt`) and recreated the container (loads the current `.env` and `QDRANT_URL=http://qdrant:6333`).
+
+Validation performed:
+1. `/proc` check: the uvicorn process now carries `4GEEKS_API_KEY`.
+2. Live `POST /knowledge/query` → `200` with the correct 8-week price answer; an off-topic question → honest refusal; the discount question → Marcos Ibáñez approval guardrail.
+3. `docker compose config -q` passed; no recent `inventory-api` errors.
+4. The root-cause and fix are documented in `docs/rag/rag-design.md` so the exec-form command is not reverted.
+
+Remaining risks / notes:
+1. Keep the exec-form command. Any future `sh -c` wrapper that launches the knowledge service will silently drop `4GEEKS_*` and return 503.
+2. This is a configuration/infra change; no new unit tests were required (test-coverage exception #3), and the existing endpoint tests remain valid.
+
 # RAG knowledge base — Phase 6: design document and submission evidence (2026-12-04)
 
 Scope changed:

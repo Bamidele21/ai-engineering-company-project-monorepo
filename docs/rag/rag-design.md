@@ -276,6 +276,15 @@ RAG_MIN_SCORE=0.35
 4GEEKS_LLM=downtown-miami/openrouter/openai/gpt-6-luna
 ```
 
+> **Docker note (important):** the `4GEEKS_*` names start with a digit, and a
+> POSIX `sh` drops environment variables whose names are not valid shell
+> identifiers when it spawns a child process. The Inventory API Compose service
+> therefore launches uvicorn in **exec form** (`command: [uvicorn, ...]` with
+> `working_dir`) instead of `sh -c "… && uvicorn …"`. Reverting to a shell
+> wrapper silently removes the 4Geeks credentials from the server process and
+> makes `/knowledge/query` return `503 Knowledge base unavailable`.
+> `QDRANT_URL` is unaffected because it starts with a letter.
+
 ## 12. Repository map
 
 | Responsibility | Location |
