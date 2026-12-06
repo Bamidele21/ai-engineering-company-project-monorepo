@@ -37,13 +37,13 @@ from services.support_agent.state import (
     StateContractError,
     validate_state_update,
 )
-from services.support_agent.tools.incidents import (
+from services.support_agent.tools.contracts import (
     TOOL_FOUND,
     TOOL_TIMEOUT,
     IncidentLookupResult,
     IncidentQuery,
 )
-from services.support_agent.tools.inventory import (
+from services.support_agent.tools.contracts import (
     TOOL_FOUND as INVENTORY_FOUND,
     TOOL_TIMEOUT as INVENTORY_TIMEOUT,
     InventoryLookupResult,
@@ -232,7 +232,7 @@ def _trace_nodes(result) -> list[str]:
 def test_incident_route_skips_rag_and_renders_status(monkeypatch):
     _patch_route(monkeypatch, ROUTE_INCIDENT, incident_id=UUID)
     monkeypatch.setattr(
-        nodes.incident_tool, "lookup_incident", lambda query: _found()
+        nodes.mcp_tools, "lookup_incident", lambda query: _found()
     )
 
     def forbidden(*args, **kwargs):  # pragma: no cover
@@ -265,7 +265,7 @@ def test_rag_route_never_calls_the_tool(monkeypatch):
     def forbidden(query):  # pragma: no cover
         raise AssertionError("incident tool must not run for a policy question")
 
-    monkeypatch.setattr(nodes.incident_tool, "lookup_incident", forbidden)
+    monkeypatch.setattr(nodes.mcp_tools, "lookup_incident", forbidden)
 
     result = run_graph(
         build_graph(checkpointer=MemorySaver()),
@@ -292,7 +292,7 @@ def test_both_route_runs_rag_before_incident_and_composes(monkeypatch):
         make_generate("The minimum support outsourcing contract is 6 months."),
     )
     monkeypatch.setattr(
-        nodes.incident_tool, "lookup_incident", lambda query: _found()
+        nodes.mcp_tools, "lookup_incident", lambda query: _found()
     )
 
     result = run_graph(build_graph(checkpointer=MemorySaver()), "both?")
@@ -314,7 +314,7 @@ def test_both_route_empty_retrieval_still_runs_incident(monkeypatch):
 
     monkeypatch.setattr(nodes.rag_pipeline, "generate_answer", forbidden_generate)
     monkeypatch.setattr(
-        nodes.incident_tool, "lookup_incident", lambda query: _found()
+        nodes.mcp_tools, "lookup_incident", lambda query: _found()
     )
 
     result = run_graph(build_graph(checkpointer=MemorySaver()), "both?")
@@ -336,7 +336,7 @@ def test_clarify_route_runs_no_sources(monkeypatch):
 
     monkeypatch.setattr(nodes.rag_pipeline, "retrieve", forbidden)
     monkeypatch.setattr(nodes.rag_pipeline, "generate_answer", forbidden)
-    monkeypatch.setattr(nodes.incident_tool, "lookup_incident", forbidden)
+    monkeypatch.setattr(nodes.mcp_tools, "lookup_incident", forbidden)
 
     result = run_graph(
         build_graph(checkpointer=MemorySaver()),
@@ -356,7 +356,7 @@ def test_clarify_route_runs_no_sources(monkeypatch):
 def test_incident_timeout_never_fabricates_status(monkeypatch):
     _patch_route(monkeypatch, ROUTE_INCIDENT, incident_id=UUID)
     monkeypatch.setattr(
-        nodes.incident_tool,
+        nodes.mcp_tools,
         "lookup_incident",
         lambda query: IncidentLookupResult(TOOL_TIMEOUT, error="deadline exceeded"),
     )
@@ -377,7 +377,7 @@ def test_inventory_only_skips_rag_and_incident(monkeypatch):
         inventory={"name": "Ergonomic mouse"},
     )
     monkeypatch.setattr(
-        nodes.inventory_tool, "lookup_inventory", lambda query: _found_inventory()
+        nodes.mcp_tools, "lookup_inventory", lambda query: _found_inventory()
     )
 
     def forbidden(*args, **kwargs):  # pragma: no cover
@@ -385,7 +385,7 @@ def test_inventory_only_skips_rag_and_incident(monkeypatch):
 
     monkeypatch.setattr(nodes.rag_pipeline, "retrieve", forbidden)
     monkeypatch.setattr(nodes.rag_pipeline, "generate_answer", forbidden)
-    monkeypatch.setattr(nodes.incident_tool, "lookup_incident", forbidden)
+    monkeypatch.setattr(nodes.mcp_tools, "lookup_incident", forbidden)
 
     result = run_graph(build_graph(checkpointer=MemorySaver()), "stock?")
 
@@ -415,7 +415,7 @@ def test_rag_inventory_runs_rag_before_inventory(monkeypatch):
         make_generate("The minimum support outsourcing contract is 6 months."),
     )
     monkeypatch.setattr(
-        nodes.inventory_tool, "lookup_inventory", lambda query: _found_inventory()
+        nodes.mcp_tools, "lookup_inventory", lambda query: _found_inventory()
     )
 
     result = run_graph(build_graph(checkpointer=MemorySaver()), "policy + stock?")
@@ -438,10 +438,10 @@ def test_incident_inventory_runs_both_tools_in_order(monkeypatch):
         inventory={"name": "Ergonomic mouse"},
     )
     monkeypatch.setattr(
-        nodes.incident_tool, "lookup_incident", lambda query: _found()
+        nodes.mcp_tools, "lookup_incident", lambda query: _found()
     )
     monkeypatch.setattr(
-        nodes.inventory_tool, "lookup_inventory", lambda query: _found_inventory()
+        nodes.mcp_tools, "lookup_inventory", lambda query: _found_inventory()
     )
 
     def forbidden(*args, **kwargs):  # pragma: no cover
@@ -480,10 +480,10 @@ def test_all_three_sources_run_in_order(monkeypatch):
         make_generate("The minimum support outsourcing contract is 6 months."),
     )
     monkeypatch.setattr(
-        nodes.incident_tool, "lookup_incident", lambda query: _found()
+        nodes.mcp_tools, "lookup_incident", lambda query: _found()
     )
     monkeypatch.setattr(
-        nodes.inventory_tool, "lookup_inventory", lambda query: _found_inventory()
+        nodes.mcp_tools, "lookup_inventory", lambda query: _found_inventory()
     )
 
     result = run_graph(build_graph(checkpointer=MemorySaver()), "all three?")
@@ -506,7 +506,7 @@ def test_inventory_timeout_single_uses_honest_fallback(monkeypatch):
         inventory={"name": "Ergonomic mouse"},
     )
     monkeypatch.setattr(
-        nodes.inventory_tool,
+        nodes.mcp_tools,
         "lookup_inventory",
         lambda query: InventoryLookupResult(INVENTORY_TIMEOUT, error="deadline"),
     )

@@ -1,0 +1,12 @@
+{
+  "records_deduplicated": 0,
+  "records_extracted": 0,
+  "records_loaded": 6,
+  "records_rejected": 0,
+  "run_id": "bceee4ab-4193-4b72-ac13-76544a4d97bc",
+  "target_weeks": [
+    "2026-11-16",
+    "2026-11-23"
+  ],
+  "warnings": []
+}

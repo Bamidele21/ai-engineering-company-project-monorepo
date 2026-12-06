@@ -13,15 +13,18 @@ evals and double as PR evidence. The full queryable traces live in LangSmith.
 from __future__ import annotations
 
 import sys
-import time
 from pathlib import Path
 from typing import Any
 
 from langgraph.checkpoint.memory import MemorySaver
 
 from .graph import build_graph
-from .tools import incidents as incident_tool
-from .tools import inventory as inventory_tool
+from .tools import mcp_tools
+from .tools.contracts import (
+    TOOL_TIMEOUT,
+    IncidentLookupResult,
+    InventoryLookupResult,
+)
 from .tracing import evidence_dir, run_graph, write_trace_json
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -179,17 +182,14 @@ def main(argv: list[str] | None = None) -> int:
             tags=["sprint2-evidence", "e8-both-sources"],
         )
 
-        # E7: controlled timeout. Force the real tool reader to overrun a tiny
-        # deadline so the trace records the honest fallback path.
-        original_reader = incident_tool._default_reader
-        original_deadline = incident_tool.tool_deadline
-
-        def slow_reader(query):  # noqa: ANN001 - matches the reader signature
-            time.sleep(0.5)
-            return original_reader(query)
-
-        incident_tool._default_reader = slow_reader
-        incident_tool.tool_deadline = lambda: 0.05
+        # E7: controlled timeout. Patch the MCP-backed tool so the trace
+        # records the honest fallback path without waiting on a live timeout.
+        original_lookup = mcp_tools.lookup_incident
+        mcp_tools.lookup_incident = (
+            lambda query, **kwargs: IncidentLookupResult(
+                TOOL_TIMEOUT, error="controlled MCP timeout"
+            )
+        )
         try:
             _capture(
                 graph,
@@ -198,8 +198,7 @@ def main(argv: list[str] | None = None) -> int:
                 tags=["sprint2-evidence", "e7-tool-failure"],
             )
         finally:
-            incident_tool._default_reader = original_reader
-            incident_tool.tool_deadline = original_deadline
+            mcp_tools.lookup_incident = original_lookup
 
     in_stock, low_stock = _live_products()
 
@@ -221,15 +220,12 @@ def main(argv: list[str] | None = None) -> int:
         )
 
         # E12: controlled inventory timeout, mirroring E7.
-        original_reader = inventory_tool._default_reader
-        original_deadline = inventory_tool.tool_deadline
-
-        def slow_inventory_reader(query):  # noqa: ANN001
-            time.sleep(0.5)
-            return original_reader(query)
-
-        inventory_tool._default_reader = slow_inventory_reader
-        inventory_tool.tool_deadline = lambda: 0.05
+        original_lookup = mcp_tools.lookup_inventory
+        mcp_tools.lookup_inventory = (
+            lambda query, **kwargs: InventoryLookupResult(
+                TOOL_TIMEOUT, error="controlled MCP timeout"
+            )
+        )
         try:
             _capture(
                 graph,
@@ -238,8 +234,7 @@ def main(argv: list[str] | None = None) -> int:
                 tags=["sprint2-evidence", "e12-inventory-failure"],
             )
         finally:
-            inventory_tool._default_reader = original_reader
-            inventory_tool.tool_deadline = original_deadline
+            mcp_tools.lookup_inventory = original_lookup
 
     if low_stock is not None:
         _capture(

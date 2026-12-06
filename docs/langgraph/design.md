@@ -24,9 +24,30 @@ every tool failure.
 | Service location | `backrooms/services/support_agent/` |
 | Knowledge corpus | `docs/company-knowledge-base/` (pricing, objections, SLA, service lines) |
 | Endpoint mount | `backrooms/services/Inventory-API/main.py` |
+| MCP server | `mcps/nexova-tools-mcp/` (Incidents Manager + read-only inventory) |
+| Agent → MCP client | `langchain-mcp-adapters` in `support_agent/tools/mcp_tools.py` |
 
 The monolithic `query()` is never called inside a node, so retrieval runs
 exactly once per successful RAG path.
+
+## MCP tool migration (current)
+
+The agent no longer reads the Incidents Manager or inventory database
+in-process. The graph consumes the independent MCP server under
+`mcps/nexova-tools-mcp/` through `langchain-mcp-adapters`:
+
+- `support_agent/tools/contracts.py` holds the transport-free typed queries,
+  discriminated results, outcome constants, and safe-field lists.
+- `support_agent/tools/mcp_tools.py` mints a Keycloak client-credentials token
+  (`MCP_AGENT_CLIENT_ID` / `MCP_AGENT_CLIENT_SECRET`), calls the MCP server over
+  Streamable HTTP (`MCP_SERVER_URL`), and calls only `get_incident_status` and
+  `query_inventory`.
+- The MCP server validates the token with `mcpauth`, calls the Incidents API with
+  its own service account, and reads inventory read-only. The agent has exactly
+  one path to company data.
+- `MCP_AGENT_TIMEOUT_SECONDS` (default 10s) bounds each agent→MCP call; the
+  MCP server's `MCP_TOOL_TIMEOUT_SECONDS` (default 5s) remains the downstream
+  deadline.
 
 ## State
 
@@ -79,8 +100,8 @@ START -> receive_question
   multi-source request) and stores the payloads.
 - `generate_answer` calls `generate_answer(question, context)` with the exact
   context produced by the retrieval node.
-- `lookup_incident` calls the read-only incident tool exactly once.
-- `lookup_inventory` calls the read-only inventory tool exactly once.
+- `lookup_incident` calls the MCP `get_incident_status` tool exactly once.
+- `lookup_inventory` calls the MCP `query_inventory` tool exactly once.
 - `render_incident`, `tool_fallback`, `render_inventory`, `inventory_fallback`,
   and `compose_answer` turn typed tool results into honest answers; a failed
   lookup never fabricates a status or stock level.
@@ -147,35 +168,32 @@ test_checkpoints.py` proves:
   keywords. It extracts a best-effort product phrase (`stock of X`, `do we have
   X`) for the inventory tool, and never guesses missing data.
 
-### Incident tool (`support_agent/tools/incidents.py`)
+### Incident tool (MCP-backed)
 
+- `support_agent/tools/mcp_tools.py` calls `get_incident_status` on the
+  independent MCP server through `langchain-mcp-adapters`; the old
+  `tools/incidents.py` direct reader was removed.
 - Typed input `IncidentQuery` (UUID or `status`/`origin`/`branch`/`category`)
-  validated against `packages.shared.incidents`.
-- Typed output `IncidentLookupResult` with a discriminated `outcome`:
-  `found`, `empty`, `not_found`, `timeout`, `unauthorized`, `unavailable`,
-  `invalid_response`. Records exist only on success and contain only safe fields
-  (`id`, `status`, `category`, `origin`, `branch`, `created_at`, `updated_at`).
-- Reads the **real** existing incident manager through its service layer
-  (`get_incident` / `list_incidents`) with the application's SQL session — the
-  in-process transport the Part 2 context accepts. No simulated/parallel data.
-- Strictly read-only: it never creates, updates, or deletes incidents.
-- Explicit `DEFAULT_TOOL_DEADLINE = 5.0` seconds (override
-  `AGENT_INCIDENT_TIMEOUT_SECONDS`), enforced with a daemon worker thread so the
-  caller stops waiting at the deadline.
+  and output `IncidentLookupResult` live in `tools/contracts.py`, so the graph is
+  independent of the transport.
+- Records contain only the safe fields (`id`, `status`, `category`, `origin`,
+  `branch`, `created_at`, `updated_at`); `title`/`description` never enter state
+  or traces.
+- Failures map to the same discriminated outcomes (`found`, `empty`,
+  `not_found`, `timeout`, `unauthorized`, `unavailable`, `invalid_response`).
+- Strictly read-only: the agent only calls the read tool; it never creates,
+  updates, or deletes incidents.
 
-### Inventory tool (`support_agent/tools/inventory.py`)
+### Inventory tool (MCP-backed)
 
+- `support_agent/tools/mcp_tools.py` calls `query_inventory` on the MCP server;
+  the old `tools/inventory.py` direct reader was removed.
 - Typed input `InventoryQuery` (product id, name substring, SKU, or
-  `category`/`office` filters) validated against the inventory API's literals.
-- Typed output `InventoryLookupResult` with the same discriminated `outcome` set;
-  records contain only `id`, `name`, `sku`, `category`, `office`,
+  `category`/`office` filters) lives in `tools/contracts.py`.
+- Records contain only `id`, `name`, `sku`, `category`, `office`,
   `programme_id`, `min_stock`, `current_stock`.
-- Reads the **real** inventory manager through its repository layer
-  (`models.Asset` + `routers.inventory` read helpers) with the application's SQL
-  session. Strictly read-only.
-- Independent `DEFAULT_TOOL_DEADLINE = 5.0` seconds (override
-  `AGENT_INVENTORY_TIMEOUT_SECONDS`), same daemon-thread bound.
-- Both tools have injectable readers, so unit tests never touch the live database.
+- Strictly read-only by design; the MCP server rejects write attempts with
+  `non_read_operation_rejected`, and the agent never exposes a write path.
 
 ### Recovery contract
 
@@ -188,13 +206,16 @@ test_checkpoints.py` proves:
 
 ## Authentication
 
-`POST /agent/query` requires the existing bearer token
-(`Depends(get_current_user)`, the same TinyDB JWT used by the incident manager),
-so live incident and inventory lookups are only available to authenticated
-staff. The tools read in-process; the endpoint is the authorization boundary.
-The incident manager's own GET endpoints remain authenticated as before; the
-inventory GET endpoints are public in the current app, but the agent endpoint is
-not.
+`POST /agent/query` still requires the existing app bearer token
+(`Depends(get_current_user)`), so the agent endpoint is only available to
+authenticated staff.
+
+The agent authenticates to the MCP server separately with a Keycloak
+client-credentials token (`MCP_AGENT_CLIENT_ID` / `MCP_AGENT_CLIENT_SECRET`,
+`MCP_AGENT_SCOPES`). The MCP server validates it with `mcpauth`, enforces the
+per-tool scopes, and calls the Incidents API with its own service account
+(`MCP_SERVICE_EMAIL` / `MCP_SERVICE_PASSWORD`). The app JWT and the MCP OAuth
+token are separate trust domains.
 
 ## Tracing
 
@@ -302,18 +323,27 @@ branch. Existing RAG tests remain a separate acceptance gate.
 
 | Requirement | Evidence |
 |---|---|
-| Typed read-only incident tool over the real manager | `tools/incidents.py`; `test_tools_incidents.py`; live E5 capture |
-| Configured authentication, not hardcoded | `/agent/query` bearer auth; in-process reader; `test_agent_query.py` 401 |
-| Explicit numeric timeout, verified cancellation | `DEFAULT_TOOL_DEADLINE = 5.0`; slow-reader test; E7 |
+| Typed read-only incident tool over the real manager | `tools/mcp_tools.py`; `tools/contracts.py`; `test_mcp_tools.py`; live E5 capture |
+| Configured authentication, not hardcoded | `/agent/query` bearer auth; Keycloak `nexova-agent` client credentials; `test_agent_query.py` 401; `test_mcp_tools.py` |
+| Explicit numeric timeout, verified cancellation | `MCP_AGENT_TIMEOUT_SECONDS` + `MCP_TOOL_TIMEOUT_SECONDS`; `test_caller_times_out`; E7 |
 | Honest fallback for not-found/timeout/auth/service/schema | Discriminated result + `tool_fallback`; `test_nodes_sprint2.py` |
 | Automatic rag/incident/inventory/combination routing | `routing.py`; `test_routing.py`; E5/E6/E10/E13 |
 | Missing identifiers trigger clarification | `request_clarification`; E9 |
 | Trace shows source(s) and order | Schema v2 `source_plan`/`sources`; E5/E7/E8/E13 |
 | ≥2 new routing evals + fallback/mixed coverage | E5–E9 in `test_agent_evals.py` |
-| Typed read-only inventory tool over the real manager | `tools/inventory.py`; `test_tools_inventory.py`; live E10 capture |
-| Inventory timeout/fallback without guessing | `DEFAULT_TOOL_DEADLINE = 5.0`; slow-reader test; E12 |
+| Typed read-only inventory tool over the real manager | `tools/mcp_tools.py`; `tools/contracts.py`; `test_mcp_tools.py`; live E10 capture |
+| Inventory timeout/fallback without guessing | `MCP_TOOL_TIMEOUT_SECONDS`; `test_caller_times_out`; E12 |
 | Inventory routing evals | E10–E13 in `test_agent_evals.py` |
 | Separate Part 2 PR with tool + RAG traces and eval output | `docs/langgraph/evidence/e*.json`, `eval-output-sprint2.txt` |
+
+## Requirement traceability (MCP migration)
+
+| Requirement | Evidence |
+|---|---|
+| Agent consumes the MCP server instead of the manager | `nodes.py` calls `mcp_tools.lookup_incident`/`lookup_inventory`; no direct reader remains |
+| Tools loaded via `langchain-mcp-adapters` | `mcp_tools.MCPToolCaller`; `test_mcp_tools.py` |
+| OAuth client-credentials token for the agent | `McpTokenProvider`; Keycloak `nexova-agent`; `MCP_AGENT_*` env |
+| Existing RAG/tool routing preserved | `routing.py` unchanged; `test_routing.py` + offline evals pass |
 
 ## Risks and notes
 
@@ -331,10 +361,11 @@ branch. Existing RAG tests remain a separate acceptance gate.
 - LLM routing is probabilistic. The strict validation plus deterministic
   heuristic fallback guarantees a route; the fixtures record the actual live
   run, and routing unit tests use injected fake clients.
-- The in-process readers go through the service/repository layer rather than the
-  HTTP endpoints. The bearer-protected `/agent/query` endpoint preserves the
-  authorization boundary; the adapters are isolated so a future HTTP transport
-  can replace them without changing the nodes.
+- The agent depends on the MCP server and Keycloak being reachable. If either is
+  down, the tool path returns an honest fallback (`unavailable`/`timeout`),
+  never fabricated data.
+- The MCP client fetches an OAuth token with client credentials and refreshes
+  once on a 401. Issuer/audience/scopes are configuration, not code.
 - Python daemon threads cannot be force-killed, so the deadline bounds the
   caller rather than aborting in-flight work. In-process reads are fast; a
   future HTTP adapter should add per-phase HTTP timeouts.

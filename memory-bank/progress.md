@@ -1,5 +1,145 @@
 # Progress
 
+# Cleanup: service user removed, static MCP service token (2026-12-06)
+
+1. Restored `backrooms/services/Supply_directory_API/suppliers_db.json` to HEAD; only the original active user id 1 remains, and the temporary `mcp-service` user is gone.
+2. Recreated `mcp-server` with `MCP_SERVICE_TOKEN` = a 30-day dev app JWT for existing user id 1; the full stack (`keycloak`, `mcp-server`, `inventory-api`, `suppliers-api`) stays up without a DB service user. The token lives in the container env only and is not committed.
+3. Verified `/agent/query` for a live incident and inventory returns 200; MCP health is 200.
+4. If `mcp-server` is recreated without `MCP_SERVICE_TOKEN`, mint a new token for an active user or create a service account (`MCP_SERVICE_EMAIL`/`MCP_SERVICE_PASSWORD`); never commit credentials.
+
+# Full Docker stack restored (2026-12-06)
+
+1. Re-registered the dev service user (`mcp-service@nexova-corp.com`) and started `keycloak` + `mcp-server` with `KC_HOSTNAME_CONTAINER=http://keycloak:8080` and `MCP_SERVICE_EMAIL`/`MCP_SERVICE_PASSWORD`.
+2. Recreated `inventory-api` to rebuild the SQLite checkpointer after `backrooms/services/.runtime` was deleted during cleanup; agent incident/inventory queries now return 200 again.
+3. `docker-compose.yml` now defaults Keycloak's `KC_HOSTNAME` to `http://keycloak:8080` via `KC_HOSTNAME_CONTAINER`, matching `MCP_AUTH_ISSUER_CONTAINER`, so a fresh `docker compose up` works for the agent out of the box. Host/Playground runs override with the public URL.
+4. `backrooms/services/Supply_directory_API/suppliers_db.json` is modified again by the dev service user; do not commit it. Stop/recreate the MCP server with `MCP_SERVICE_*` when needed.
+5. Access with an existing **Keycloak** user: discovered `mcpauth` rejected user tokens because Keycloak omitted the `sub` claim for the user-facing clients. Added the standard `oidc-sub-mapper` to `nexova-mcp-playground`/`nexova-mcp-readonly` in the realm JSON (and to the running realm via Admin API). Verified the password grant for `nexova-tester` now returns a token and `whoami` succeeds with subject `d1d6f6c1-7777-4a77-8a77-777777777777`.
+6. Clarified in the MCP README that an existing **app/TinyDB** user is only the MCP server's downstream service account (`MCP_SERVICE_*`); the MCP client identity is always a Keycloak token.
+7. Validation: `mcp-server`/`inventory-api` health 200; agent queries for a live incident and inventory returned 200; password-grant `whoami` 200; `docker compose config -q` passed; realm JSON valid.
+
+# LangGraph support agent — Stage 6: MCP client migration via langchain-mcp-adapters (2026-12-06)
+
+Scope changed:
+1. `backrooms/services/support_agent/tools/contracts.py` (new) — transport-free queries/results/outcome constants/safe fields, moved out of the deleted direct tools.
+2. `backrooms/services/support_agent/tools/mcp_tools.py` (new) — Keycloak client-credentials token provider, `langchain-mcp-adapters` Streamable HTTP caller, payload/error mapping, cached default caller.
+3. `support_agent/nodes.py`, `routing.py`, `tracing.py` — use `mcp_tools`/`contracts`; no direct DB reader remains.
+4. Deleted `support_agent/tools/incidents.py`, `support_agent/tools/inventory.py`, `tests/test_tools_incidents.py`, `tests/test_tools_inventory.py`; added `tests/test_mcp_tools.py`; updated node/graph/routing/tracing/agent-endpoint tests.
+5. `support_agent/capture.py` — E7/E12 now patch the MCP adapter; the runbook notes the MCP server/Keycloak requirement.
+6. `docker-compose.yml` — `inventory-api` gets `MCP_SERVER_URL`/`MCP_AGENT_*`/`AGENT_ROUTING_LLM_DISABLED` and depends on `mcp-server`; the reverse dependency was removed to keep the graph acyclic; `mcp-server` gets `MCP_TOOL_TIMEOUT_SECONDS`.
+7. `.env.example`, `docs/langgraph/design.md`, `docs/langgraph/runbook.md` — migration docs/env; legacy `AGENT_*_TIMEOUT` retired in favour of `MCP_TOOL_TIMEOUT_SECONDS` + `MCP_AGENT_TIMEOUT_SECONDS`.
+8. `backrooms/services/pyproject.toml` — `respx` dev dependency for the adapter tests.
+
+What changed:
+1. The agent calls only the MCP `get_incident_status` and `query_inventory` tools; it has exactly one path to company data. It never creates/updates incidents or inventory.
+2. The agent authenticates to the MCP server with a Keycloak client-credentials token (`MCP_AGENT_CLIENT_ID`/`MCP_AGENT_CLIENT_SECRET`), caches it, and refreshes once on a 401. The MCP server maps errors to the existing discriminated outcomes and the adapter projects safe fields only (`title`/`description` never enter state or traces).
+3. RAG/tool routing is unchanged; `lookup_incident`/`lookup_inventory` remain graph nodes but are now MCP-backed.
+4. Compose ordering: `inventory-api` (agent host) depends on `mcp-server`; `mcp-server` depends on Keycloak + suppliers-api.
+
+Validation performed:
+1. `uv run pytest` from `backrooms/services` → 475 passed.
+2. `uv run pytest ../../tests/pipelines/test_agent_evals.py -q` → 26 passed.
+3. RAG regression (`test_rag.py`, `test_rag_eval.py`) → 43 passed.
+4. Live integration (rebuilt/recreated `inventory-api`, `mcp-server`, `keycloak`; `KC_HOSTNAME=http://keycloak:8080`, `AGENT_ROUTING_LLM_DISABLED=1`):
+   - `POST /agent/query` for incident `0db468ed-1a94-4b69-af50-8d289b7a8a08` → 200, answer "open (technical_failure; customer; central)".
+   - `POST /agent/query` for "Do we have stock of the Ergonomic mouse?" → 200, answer "30 units at Valencia (minimum 10)".
+   - MCP server logs show `tool_invocation` from `client_id=nexova-agent` for `get_incident_status` and `query_inventory`, outcome ok.
+5. No git commit performed.
+
+Remaining risks / notes:
+1. The live test used a temporary TinyDB service user (`mcp-service@nexova-corp.com`); it was removed and `suppliers_db.json` restored. For live incident tools the developer must create an active service user and set `MCP_SERVICE_EMAIL`/`MCP_SERVICE_PASSWORD` (or `MCP_SERVICE_TOKEN`) when starting the MCP server.
+2. `nexova-agent` uses the dev secret `change-me-agent-secret`; replace it in production. The token currently includes `incidents:write` because the dev client defaults include it, although the agent never calls write tools.
+3. `KC_HOSTNAME` must match the issuer clients use; for host/Playground runs use the public URL. `/agent/query` still requires the app JWT, separate from the MCP OAuth token.
+4. The MCP server/Keycloak were stopped after the live test; `inventory-api` remains running but its agent tool path will honestly fall back until the stack is restarted with the service account.
+5. `mcps/**` and `docker-compose.yml` remain approved modified paths; `.env` untouched.
+
+# Nexova company-tools MCP server — Stage 3-4: incident management + read-only inventory (2026-12-05)
+
+Scope changed:
+1. `mcps/nexova-tools-mcp/src/nexova_mcp/clients/` (new) — `incidents.py` (service login + cached token + create/get/list/update-status) and `inventory.py` (read-only GET adapter).
+2. `mcps/nexova-tools-mcp/src/nexova_mcp/tools/` (new) — `incidents.py` (create/get/list/update-status) and `inventory.py` (read-only query + explicit write rejection).
+3. `mcps/nexova-tools-mcp/src/nexova_mcp/config.py` — added `service_login_url`, repo-root `sys.path` for `packages.shared.incidents`, and (from Stage 1-2) OIDC discovery retry.
+4. `mcps/nexova-tools-mcp/src/nexova_mcp/server.py` — registers all five tools, records per-tool scopes, builds/injects clients, closes them on shutdown.
+5. `mcps/nexova-tools-mcp/src/nexova_mcp/errors.py` — added `product_not_found`.
+6. `docker-compose.yml` — `mcp-server` gets `MCP_SERVICE_LOGIN_URL` and depends on `suppliers-api` (login) as well as `inventory-api` (incidents/inventory).
+7. `.env.example`, `mcps/nexova-tools-mcp/README.md`, `pyproject.toml` pytest `pythonpath`, and the new tests.
+
+What changed:
+1. Incident tools use the real manager taxonomy/lifecycle from `packages.shared.incidents` (no duplicated enums). `update_incident_status` calls only `PATCH /api/incidents/{id}/status`; it never performs a generic PATCH. Errors map to `validation_error`, `incident_not_found`, `invalid_transition`, or `upstream_unavailable`.
+2. The MCP server authenticates to the manager with a configured service account (or static token). The manager API is mounted on the Inventory API (8001), but `/auth/login` is served by the Supply Directory API (8000), so `MCP_SERVICE_LOGIN_URL` is separate; the token is cached until near expiry and refreshed once on a 401.
+3. `query_inventory` is read-only: it uses only GET endpoints, filters by id/name/SKU/category/office, returns `product_not_found` for an unknown id, and rejects any `operation` other than `read` with `non_read_operation_rejected` before making an HTTP call.
+4. Scope enforcement is per tool (`incidents:read`, `incidents:write`, `inventory:read`), returning HTTP 403 before execution. Every invocation still produces exactly one structured log line.
+5. Clients are created once and closed during the app lifespan shutdown.
+
+Validation performed:
+1. `uv run pytest` in `mcps/nexova-tools-mcp` → 67 passed (Stage 3-4 behaviour, transport security, stable audience, and UI blank-field coercion: incident create/get/list/update happy/edge/failure, field-error mapping, invalid transition, not-found, 5xx/timeout, token refresh, split login URL, inventory filters, product-not-found, write rejection with zero HTTP calls).
+2. `docker compose config -q` passed.
+3. `compileall` clean; `uv lock --check` clean.
+4. Inspected the FastMCP discovery schemas: each tool exposes typed parameters and descriptions.
+
+Live smoke test (2026-12-06):
+1. Rebuilt `inventory-api` + `mcp-server` images; the running `inventory-api` was stale and crashed on `langgraph` import, so the rebuild was required. Started Keycloak (`KC_HOSTNAME=http://keycloak:8080` for container-side issuer/JWKS) and the MCP server.
+2. Registered a real TinyDB service user (`mcp-service@nexova-corp.com`, id 2) via `POST /users`; `POST /auth/login` works and the MCP server logs in with it. Compose now maps `MCP_SERVICE_*` from the shell/`.env` (not hardcoded).
+3. Keycloak client-credentials token via `nexova-agent` has `iss=http://keycloak:8080/realms/nexova`, `aud=http://localhost:8100/mcp`, and all three scopes.
+4. HTTP checks: `/health` 200, Protected Resource Metadata 200, `POST /mcp` without a token 401, with an invalid token 401.
+5. MCP client flow: `tools/list` returned all five tools; `whoami` returned the verified subject/client/scopes; `query_inventory(name="mouse")` returned the real product; `operation="update"` failed with `non_read_operation_rejected`; `create_incident` created incident `9ce06e2a-79cc-41fc-82ff-c306cb46b981` in the real manager; `get_incident_status` found it; status moved `open -> in_progress -> resolved`; the final `resolved -> open` attempt failed with `invalid_transition`.
+
+MCP Playground verification (2026-12-06):
+1. MCP Playground connected over the public Cloudflare tunnel using the static auth-header path (`Authorization: Bearer <Keycloak client-credentials token>`), not an OAuth redirect.
+2. `tools/list`, `whoami`, and `query_inventory` succeeded; the inventory write attempt was rejected with `non_read_operation_rejected`. No `[PLAYGROUND]` incidents were created, so there was nothing to delete.
+3. A validation error initially appeared because the Playground serialises unfilled optional fields as empty strings (`product_id=""`). Fixed with `BeforeValidator(blank_to_none)` on optional arguments and a blank `operation` defaulting to `read`; non-negative `product_id` is checked in the tool body. Rebuilt/recreated `mcp-server` and re-verified over the public URL.
+4. Dev-only Keycloak adjustments made on the running instance: DCR trusted hosts/scope defaults for `*.mcpplayground.tech`, and an 8-hour access-token lifespan on `nexova-agent`. These are not encoded in the realm JSON; the documented static-header flow is what Playground used.
+5. Cleanup: restored `backrooms/services/Supply_directory_API/suppliers_db.json` (removing the temporary service user), stopped the Cloudflare tunnels, and stopped the `mcp-server`/`keycloak` containers. The rest of the stack was left as it was.
+
+Cleanup + Playground prep (2026-12-06):
+1. Deleted the smoke-test incident with a scoped SQL statement (`id = 9ce06e2a…` AND `title LIKE '[SMOKE TEST]%'`) and removed its seed-ref; verified 0 rows remain.
+2. Removed the temporary service user by restoring `backrooms/services/Supply_directory_API/suppliers_db.json`; stopped the smoke-test `keycloak` and `mcp-server` containers.
+3. Decoupled the token audience from the resource URL: the Keycloak audience mapper now sets a stable `aud=nexova-mcp`, `Settings`/`MCP_AUTH_AUDIENCE` default to `nexova-mcp`, and Compose/`.env.example` were updated. This means the same realm/token works on localhost and Codespaces without editing the realm; `MCP_RESOURCE_URL` remains the public endpoint in the Protected Resource Metadata.
+4. Added a Codespaces/MCP Playground runbook to the MCP README (public ports 8090/8100, required env exports, service account, DCR note).
+5. Verified the public tunnel path (Cloudflare Quick Tunnels on 8100 + 8090): public health/metadata/Keycloak discovery 200; `resource` and `authorization_servers` are the public URLs; `issuer`/`jwks_uri` are the public Keycloak URL; token `aud=nexova-mcp`; `tools/list`, `whoami`, inventory, create, and lifecycle update all succeeded over the public URL. Deleted the temporary `[PLAYGROUND SMOKE]` incident.
+6. Validation: `uv run pytest` → 62 passed; `docker compose config -q` passed.
+
+Remaining risks / notes:
+1. The smoke-test incident was removed and the temp service user restored; no smoke-test data remains. A real service account must still be created/reused for incident tools.
+2. The smoke test used shell env for `MCP_SERVICE_EMAIL`/`PASSWORD`; they are not in `.env` (protected). The developer must add them to `.env` or keep passing them when recreating the MCP container, otherwise incident tools return `upstream_unavailable`.
+3. The actual MCP Playground UI click-through is still pending (user action). A temporary Cloudflare Quick Tunnel is running as a functional substitute, but it is not a Codespaces forwarded URL, so it does not match the acceptance wording; the Codespaces runbook is in the README.
+4. The service account `mcp-service@nexova-corp.com` was recreated for the Playground session, so `backrooms/services/Supply_directory_API/suppliers_db.json` is modified again. Remove it and restore the file after the Playground verification.
+4. FastMCP DNS-rebinding protection rejected the container `Host` with 421 until `TransportSecuritySettings` was added; `MCP_ALLOWED_HOSTS`/`MCP_ALLOWED_ORIGINS` now allow the container host, the resource netloc, and MCP Playground. Codespaces still needs the public host/issuer URL.
+5. Downstream authorization is still the app's authenticated-user model; the MCP scopes are the per-tool least-privilege boundary. The service account is privileged by necessity.
+6. `mcpauth==0.2.0b1` remains a pre-release; MCP Playground verification is still pending.
+7. Agent migration (Stage 6) is not started; the agent still uses its direct in-process tools.
+8. Protected paths: `mcps/**` and `docker-compose.yml` modified with approval; `.env` untouched; `data/raw/**` untouched.
+9. Starlette `TestClient` still emits the test-only `httpx`/`httpx2` deprecation warning.
+
+# Nexova company-tools MCP server — Stage 1-2: scaffold + OAuth/Keycloak wiring (2026-12-05)
+
+Scope changed:
+1. `mcps/nexova-tools-mcp/` (new, approved protected path) — dedicated `uv` project: `pyproject.toml`/`uv.lock`, `src/nexova_mcp/{config,errors,logging,auth,server,__main__}.py`, `keycloak/realm-nexova.json`, `Dockerfile`, `README.md`, `tests/`.
+2. `backrooms/services/pyproject.toml` + `uv.lock` + `requirements.txt` — added `langchain-mcp-adapters==0.3.2` (pulls `mcp==1.30.0`) for the Stage 6 agent client; requirements regenerated with the documented `uv export` command.
+3. `docker-compose.yml` (approved) — new `keycloak` (8090) and `mcp-server` (8100) services on `nexova-net`; MCP server reaches `inventory-api`, no inventory→mcp dependency cycle.
+4. `.env.example` — documented MCP resource/audience/issuer, scopes, downstream service account, Keycloak dev vars, and the agent client-credentials vars.
+
+What changed:
+1. Dedicated project under `mcps/` (not `services/`), pinned `mcp>=1.9,<2` (v2 renamed FastMCP) and `mcpauth==0.2.0b1` (the resource-server API with Protected Resource Metadata; 0.1.1 is the legacy authorization-server mode).
+2. OAuth via `mcpauth`: Protected Resource Metadata at `/.well-known/oauth-protected-resource/mcp`, bearer JWT middleware (issuer/audience), and a pure-ASGI `ScopeEnforcementMiddleware` that returns a real HTTP 403 (`insufficient_scope`) before a `tools/call` runs. OIDC discovery retries with backoff so the MCP server survives Keycloak starting later in Compose. FastMCP's built-in auth is not used.
+3. `whoami` tool (identity + scopes, no specific scope) and unauthenticated `/health`; FastMCP Streamable HTTP at `/mcp`.
+4. Stable error taxonomy (`unauthenticated`, `invalid_token`, `insufficient_scope`, `validation_error`, `incident_not_found`, `invalid_transition`, `non_read_operation_rejected`, `upstream_unavailable`, `internal_error`) plus one credential-free structured log line per invocation (`tool`, `client_subject`, `client_id`, `scopes`, `outcome`, `duration_ms`).
+5. Keycloak dev realm: public PKCE playground client (all scopes), read-only client (`inventory:read`) for 403 checks, confidential `nexova-agent` client-credentials client, audience mapper (`aud=http://localhost:8100/mcp`), and a test user.
+6. Compose splits the OIDC issuer used for in-container discovery from the public issuer/resource so localhost, Compose, and Codespaces can be configured separately.
+
+Validation performed:
+1. `uv run pytest` in `mcps/nexova-tools-mcp` → 29 passed (401 auth, 403 scope, discovery metadata, OIDC discovery retry/exhaustion, health, `whoami` tool discovery/schema, logging, config parsing).
+2. `uv run pytest support_agent/tests -q` from `backrooms/services` → 156 passed (no regression from the dependency change).
+3. `docker compose config -q` passed; `import langchain_mcp_adapters` OK.
+
+Remaining risks / notes:
+1. Stage 3-4 tools are not implemented yet: incidents create/get/update-status and read-only inventory with explicit write rejection.
+2. `mcpauth==0.2.0b1` is a pre-release (resource-server mode); pin it and re-check when a stable release lands.
+3. OIDC issuer/audience must match per environment; the realm audience mapper hardcodes `http://localhost:8100/mcp`, so Codespaces/Playground requires updating it (or `MCP_AUTH_AUDIENCE`) and `KC_HOSTNAME`/`MCP_AUTH_ISSUER*`.
+4. The Keycloak realm was not exercised live in-session (no container run); MCP Playground verification (public Codespaces URL) remains a manual step.
+5. The agent still uses its direct in-process tools; the MCP client migration is Stage 6.
+6. Protected paths: `mcps/**` and `docker-compose.yml` modified with explicit approval; `.env` untouched, `.env.example` updated. Pre-existing memory-bank staleness (`projectbrief.md` still names the retired landing page/tracker) is unchanged.
+7. Starlette `TestClient` emits a deprecation warning about `httpx`/`httpx2`; test-only, no runtime impact.
+
 # Nexova sales regression — technical evaluation: temporal CV + learning curve (2026-12-05)
 
 Scope changed:

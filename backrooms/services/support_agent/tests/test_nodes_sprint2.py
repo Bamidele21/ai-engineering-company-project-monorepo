@@ -18,7 +18,7 @@ from services.support_agent.state import (
     OUTCOME_RETRIEVAL_ERROR,
     OUTCOME_TOOL_FALLBACK,
 )
-from services.support_agent.tools.incidents import (
+from services.support_agent.tools.contracts import (
     TOOL_EMPTY,
     TOOL_FOUND,
     TOOL_NOT_FOUND,
@@ -148,7 +148,7 @@ def test_route_after_retrieve_both_always_reaches_lookup():
 
 def test_lookup_incident_node_records_found_result(monkeypatch):
     monkeypatch.setattr(
-        nodes.incident_tool, "lookup_incident", lambda query: _found()
+        nodes.mcp_tools, "lookup_incident", lambda query: _found()
     )
 
     update = nodes.lookup_incident(
@@ -167,7 +167,7 @@ def test_lookup_incident_node_records_found_result(monkeypatch):
 
 def test_lookup_incident_node_maps_timeout_to_fallback(monkeypatch):
     monkeypatch.setattr(
-        nodes.incident_tool,
+        nodes.mcp_tools,
         "lookup_incident",
         lambda query: IncidentLookupResult(TOOL_TIMEOUT, error="deadline exceeded"),
     )
@@ -187,7 +187,7 @@ def test_lookup_incident_node_maps_timeout_to_fallback(monkeypatch):
 
 def test_lookup_incident_for_both_preserves_policy_outcome(monkeypatch):
     monkeypatch.setattr(
-        nodes.incident_tool, "lookup_incident", lambda query: _found()
+        nodes.mcp_tools, "lookup_incident", lambda query: _found()
     )
 
     update = nodes.lookup_incident(

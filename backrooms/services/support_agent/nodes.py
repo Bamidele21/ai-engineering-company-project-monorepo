@@ -45,9 +45,8 @@ from .state import (
     OUTCOME_RETRIEVED,
     OUTCOME_TOOL_FALLBACK,
 )
-from .tools import incidents as incident_tool
-from .tools import inventory as inventory_tool
-from .tools.incidents import (
+from .tools import mcp_tools
+from .tools.contracts import (
     TOOL_EMPTY,
     TOOL_FOUND,
     TOOL_NOT_FOUND,
@@ -57,7 +56,7 @@ from .tools.incidents import (
     IncidentLookupResult,
     IncidentQuery,
 )
-from .tools.inventory import InventoryLookupResult, InventoryQuery
+from .tools.contracts import InventoryLookupResult, InventoryQuery
 
 logger = logging.getLogger("nexova.agent.nodes")
 
@@ -331,11 +330,11 @@ def lookup_incident(state: dict[str, Any]) -> dict[str, Any]:
     sources = _append_source(state, SOURCE_INCIDENT)
 
     try:
-        result = incident_tool.lookup_incident(query)
+        result = mcp_tools.lookup_incident(query)
     except Exception as error:  # noqa: BLE001 - the tool should never raise
         logger.warning("incident tool raised unexpectedly: %s", error)
         result = IncidentLookupResult(
-            incident_tool.TOOL_UNAVAILABLE, error=_error_text(error)
+            TOOL_UNAVAILABLE, error=_error_text(error)
         )
 
     update: dict[str, Any] = {
@@ -368,11 +367,11 @@ def lookup_inventory(state: dict[str, Any]) -> dict[str, Any]:
     sources = _append_source(state, SOURCE_INVENTORY)
 
     try:
-        result = inventory_tool.lookup_inventory(query)
+        result = mcp_tools.lookup_inventory(query)
     except Exception as error:  # noqa: BLE001 - the tool should never raise
         logger.warning("inventory tool raised unexpectedly: %s", error)
         result = InventoryLookupResult(
-            inventory_tool.TOOL_UNAVAILABLE, error=_error_text(error)
+            TOOL_UNAVAILABLE, error=_error_text(error)
         )
 
     update: dict[str, Any] = {

@@ -24,8 +24,10 @@ from typing import Any
 from dotenv import load_dotenv
 
 from .state import OUTCOME_ERROR
-from .tools.incidents import SAFE_RECORD_FIELDS
-from .tools.inventory import SAFE_RECORD_FIELDS as INVENTORY_SAFE_RECORD_FIELDS
+from .tools.contracts import (
+    INCIDENT_SAFE_RECORD_FIELDS,
+    INVENTORY_SAFE_RECORD_FIELDS,
+)
 
 TRACE_SCHEMA_VERSION = 2
 DEFAULT_PROJECT = "nexova-support-agent"
@@ -142,7 +144,7 @@ def _sanitize_records(records: Any) -> list[dict[str, Any]]:
     safe: list[dict[str, Any]] = []
     for record in records or []:
         if isinstance(record, dict):
-            safe.append({key: record.get(key) for key in SAFE_RECORD_FIELDS})
+            safe.append({key: record.get(key) for key in INCIDENT_SAFE_RECORD_FIELDS})
     return safe
 
 

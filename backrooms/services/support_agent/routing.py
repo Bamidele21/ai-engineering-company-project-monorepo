@@ -22,8 +22,8 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
-from .tools.incidents import IncidentQuery
-from .tools.inventory import InventoryQuery
+from .tools.contracts import IncidentQuery
+from .tools.contracts import InventoryQuery
 
 SOURCE_RAG = "rag"
 SOURCE_INCIDENT = "incident"

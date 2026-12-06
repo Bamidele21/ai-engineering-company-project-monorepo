@@ -14,12 +14,12 @@ from services.support_agent.state import (
     OUTCOME_INVENTORY_FOUND,
     OUTCOME_INVENTORY_NOT_FOUND,
 )
-from services.support_agent.tools.incidents import (
+from services.support_agent.tools.contracts import (
     TOOL_FOUND as INCIDENT_FOUND,
     IncidentLookupResult,
     IncidentQuery,
 )
-from services.support_agent.tools.inventory import (
+from services.support_agent.tools.contracts import (
     TOOL_EMPTY,
     TOOL_FOUND,
     TOOL_NOT_FOUND,
@@ -97,7 +97,7 @@ def test_route_after_classify_inventory():
 
 def test_lookup_inventory_node_records_found(monkeypatch):
     monkeypatch.setattr(
-        nodes.inventory_tool, "lookup_inventory", lambda query: _found()
+        nodes.mcp_tools, "lookup_inventory", lambda query: _found()
     )
 
     update = nodes.lookup_inventory(
@@ -117,7 +117,7 @@ def test_lookup_inventory_node_records_found(monkeypatch):
 
 def test_lookup_inventory_node_maps_timeout(monkeypatch):
     monkeypatch.setattr(
-        nodes.inventory_tool,
+        nodes.mcp_tools,
         "lookup_inventory",
         lambda query: InventoryLookupResult(TOOL_TIMEOUT, error="deadline"),
     )
@@ -138,7 +138,7 @@ def test_lookup_inventory_node_maps_timeout(monkeypatch):
 
 def test_lookup_inventory_in_mixed_plan_preserves_policy_outcome(monkeypatch):
     monkeypatch.setattr(
-        nodes.inventory_tool, "lookup_inventory", lambda query: _found()
+        nodes.mcp_tools, "lookup_inventory", lambda query: _found()
     )
 
     update = nodes.lookup_inventory(

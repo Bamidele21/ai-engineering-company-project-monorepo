@@ -1,0 +1,36 @@
+[project]
+name = "nexova-tools-mcp"
+version = "0.1.0"
+description = "Nexova company-tools MCP server (Incidents Manager + read-only inventory) protected by OAuth 2.1 via mcpauth."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "httpx>=0.28.1",
+    # MCP SDK v2 renamed FastMCP; mcpauth's supported layout targets v1.
+    "mcp>=1.9.0,<2",
+    # 0.2.0b1 is the resource-server API (Protected Resource Metadata, scopes).
+    "mcpauth==0.2.0b1",
+    "pydantic>=2.11.0",
+    "python-dotenv>=1.2.3",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.1.1",
+    "pytest-asyncio>=1.0.0",
+    "respx>=0.22.0",
+]
+
+[build-system]
+requires = ["hatchling>=1.27.0"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/nexova_mcp"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src", "../.."]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+addopts = "-ra"
