@@ -6,8 +6,10 @@
    knowledge-base documents (15 points, 1024-dim cosine in this milestone).
 2. The `4GEEKS_*` model/credential variables are set.
 3. For live traces, a valid `LANGSMITH_API_KEY` (or `LANGCHAIN_API_KEY`).
-4. For live tool lookups, the incident and inventory databases are seeded and
-   `DATABASE_URL` / `JWT_SECRET_KEY` are set.
+4. For live tool lookups, Keycloak and the MCP server are running, the
+   `nexova-agent` Keycloak client is configured, and the MCP server has a
+   service account for the Incidents API (`MCP_SERVICE_EMAIL` /
+   `MCP_SERVICE_PASSWORD`). The agent no longer reads the databases directly.
 
 ## Environment
 
@@ -24,11 +26,15 @@
 | `LANGSMITH_TRACING_V2` | Legacy flag; mapped to the flags above |
 | `AGENT_CHECKPOINT_DB` | SQLite checkpoint path; empty/`:memory:` = in-memory |
 | `AGENT_TRACE_EXPORT_DIR` | Evidence export directory (default `docs/langgraph/evidence`) |
-| `AGENT_INCIDENT_TIMEOUT_SECONDS` | Incident tool deadline (default `5.0`) |
-| `AGENT_INVENTORY_TIMEOUT_SECONDS` | Inventory tool deadline (default `5.0`) |
+| `MCP_TOOL_TIMEOUT_SECONDS` | MCP server downstream tool deadline (default `5.0`) |
 | `AGENT_ROUTING_LLM_DISABLED` | Set `1` to force the deterministic router (tests use this) |
-| `DATABASE_URL` | Incident manager database read by the in-process tool |
-| `JWT_SECRET_KEY` | Validates the bearer token on `/agent/query` |
+| `MCP_SERVER_URL` | MCP Streamable HTTP endpoint (Compose: `http://mcp-server:8100/mcp`) |
+| `MCP_AGENT_CLIENT_ID` / `MCP_AGENT_CLIENT_SECRET` | Keycloak client-credentials client for the agent |
+| `MCP_AGENT_TOKEN_URL` | Keycloak token endpoint (Compose: `http://keycloak:8080/realms/nexova/protocol/openid-connect/token`) |
+| `MCP_AGENT_SCOPES` | Scopes requested for the MCP token (default `incidents:read inventory:read`) |
+| `MCP_AGENT_TIMEOUT_SECONDS` | Agent -> MCP call deadline (default `10.0`) |
+| `DATABASE_URL` | Incidents/inventory database used by the backend services |
+| `JWT_SECRET_KEY` | Validates the app bearer token and the MCP server's service login |
 
 `.env.example` documents all of the above. Never commit `.env` or the runtime
 checkpoint database.
@@ -43,7 +49,31 @@ uvicorn main:app --reload --port 8001
 ```
 
 or via the existing Compose stack. The support-agent graph is compiled during
-the application lifespan.
+the application lifespan. Start the MCP server and Keycloak as well; the
+`inventory-api` Compose service depends on `mcp-server`:
+
+```bash
+docker compose up -d keycloak suppliers-api inventory-api mcp-server
+```
+
+### MCP service account (live incident tools)
+
+The MCP server calls the authenticated Incidents API with a service account.
+Create an active TinyDB user once (replace the password), then pass its
+credentials to the MCP server:
+
+```bash
+curl -s -X POST http://localhost:8000/users   -H 'Content-Type: application/json'   -d '{"email":"mcp-service@example.com","password":"choose-a-strong-password","name":"MCP Service"}'
+
+MCP_SERVICE_EMAIL=mcp-service@example.com MCP_SERVICE_PASSWORD='choose-a-strong-password' docker compose up -d mcp-server
+```
+
+Alternatively, provide a pre-minted app JWT for an existing active user as
+`MCP_SERVICE_TOKEN` (the current live stack uses a 30-day dev token for user 1).
+This avoids creating a TinyDB user; never commit the token.
+
+The agent itself uses the separate `nexova-agent` Keycloak client
+(`MCP_AGENT_*`). Never commit real service credentials or `.env`.
 
 ```bash
 TOKEN="<paste a JWT from POST /auth/login>"
@@ -73,7 +103,7 @@ and inventory data. A request without a valid bearer token returns `401`.
 From `backrooms/services`:
 
 ```bash
-# Nodes, graph, checkpoints, tracing, routing, tool, and the endpoint
+# Nodes, graph, checkpoints, tracing, routing, MCP tool adapter, and endpoint
 uv run pytest support_agent/tests Inventory-API/tests/test_agent_query.py -q
 
 # Offline saved-trace evals E1-E13 (no network / no live model / no live DB)
@@ -105,9 +135,11 @@ From `backrooms/services` (needs `backrooms` on the import path):
 PYTHONPATH=".." uv run python -m services.support_agent.capture
 ```
 
-This runs E1–E13 against the real Qdrant/LLM and the real incident/inventory
-databases (E5/E7/E8 use an actual incident UUID; E10–E13 use real products; E7
-and E12 force controlled timeouts) and writes sanitized JSON to:
+This runs E1–E13 against the real Qdrant/LLM and the real MCP server (E5/E7/E8
+use an actual incident UUID; E10–E13 use real products; E7 and E12 patch the
+MCP adapter to force controlled timeouts). Keycloak and the MCP server must be
+running, and `MCP_SERVER_URL` / `MCP_AGENT_*` must point at them. Sanitized JSON
+is written to:
 
 - `tests/pipelines/fixtures/agent_traces/` (offline eval fixtures)
 - `docs/langgraph/evidence/` (submission evidence)
@@ -148,8 +180,9 @@ project-scoped tracing and removes `LANGSMITH_AGENT_ID` /
 
 ## Dependency and Docker notes
 
-`langgraph`, `langgraph-checkpoint-sqlite`, and their transitive dependencies
-are declared in `backrooms/services/pyproject.toml`. After changing them:
+`langgraph`, `langgraph-checkpoint-sqlite`, `langchain-mcp-adapters`, and their
+transitive dependencies are declared in `backrooms/services/pyproject.toml`.
+After changing them:
 
 ```bash
 cd backrooms/services
@@ -158,7 +191,8 @@ uv export --frozen --no-dev --no-emit-project --no-hashes \
   --format requirements-txt -o requirements.txt
 ```
 
-Rebuild the backend image so the container carries the new dependency set.
+Rebuild the backend and MCP images so the containers carry the new dependency
+set: `docker compose build inventory-api mcp-server`.
 
 ## Protected paths
 

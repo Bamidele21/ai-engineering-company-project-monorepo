@@ -1,15 +1,13 @@
 """Graph tools for the Nexova support agent.
 
-Each tool has a single responsibility and is read-only:
-
-* ``incidents`` looks up live support tickets.
-* ``inventory`` looks up current stock by product.
-
-The graph decides which tool(s), if any, a question needs.
+The agent consumes the independent MCP server through ``mcp_tools``; the
+transport-free typed queries/results live in ``contracts``. The previous
+in-process readers have been removed so there is exactly one path to the
+Incidents Manager and inventory data.
 """
 
 from __future__ import annotations
 
-from . import incidents, inventory
+from . import contracts, mcp_tools
 
-__all__ = ["incidents", "inventory"]
+__all__ = ["contracts", "mcp_tools"]

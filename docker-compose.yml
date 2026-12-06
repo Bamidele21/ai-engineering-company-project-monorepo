@@ -65,6 +65,14 @@ services:
       PREFECT_DEPLOYMENT_NAME: weekly-office-program-performance
       # The knowledge router talks to the Qdrant service by name.
       QDRANT_URL: http://qdrant:6333
+      # Support agent -> MCP server (langchain-mcp-adapters client).
+      MCP_SERVER_URL: http://mcp-server:8100/mcp
+      MCP_AGENT_TOKEN_URL: http://keycloak:8080/realms/nexova/protocol/openid-connect/token
+      MCP_AGENT_CLIENT_ID: ${MCP_AGENT_CLIENT_ID:-nexova-agent}
+      MCP_AGENT_CLIENT_SECRET: ${MCP_AGENT_CLIENT_SECRET:-change-me-agent-secret}
+      MCP_AGENT_SCOPES: ${MCP_AGENT_SCOPES:-incidents:read inventory:read}
+      MCP_AGENT_TIMEOUT_SECONDS: ${MCP_AGENT_TIMEOUT_SECONDS:-10.0}
+      AGENT_ROUTING_LLM_DISABLED: ${AGENT_ROUTING_LLM_DISABLED:-}
     volumes:
       - ./backrooms/services:/app/backrooms/services
       # The reporting router imports data.pipelines from the repository root.
@@ -87,6 +95,66 @@ services:
     depends_on:
       - prefect-server
       - qdrant
+      - mcp-server
+    networks:
+      - nexova-net
+
+  # OAuth 2.1 / OIDC provider for the MCP resource server (development realm).
+  # Override KC_HOSTNAME_CONTAINER + MCP_AUTH_ISSUER_CONTAINER for Codespaces/
+  # Playground: the issuer in tokens must match the public URL clients use.
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.0
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KC_BOOTSTRAP_ADMIN_USERNAME:-admin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_BOOTSTRAP_ADMIN_PASSWORD:-admin}
+      KC_HOSTNAME: ${KC_HOSTNAME_CONTAINER:-http://keycloak:8080}
+      KC_HTTP_ENABLED: "true"
+      KC_PROXY_HEADERS: xforwarded
+    ports:
+      - "8090:8080"
+    volumes:
+      - ./mcps/nexova-tools-mcp/keycloak:/opt/keycloak/data/import:ro
+    networks:
+      - nexova-net
+
+  # Independent MCP server. It calls the existing inventory/incidents APIs over
+  # HTTP and is protected as an OAuth 2.1 resource server (mcpauth + Keycloak).
+  # The agent (inventory-api) depends on this service; there is deliberately no
+  # reverse depends_on to avoid a cycle. Tool calls fail honestly until the
+  # inventory API is reachable.
+  mcp-server:
+    build:
+      context: .
+      dockerfile: mcps/nexova-tools-mcp/Dockerfile
+    ports:
+      - "8100:8100"
+    env_file:
+      - .env
+    environment:
+      MCP_HOST: 0.0.0.0
+      MCP_PORT: "8100"
+      # Public resource identifier used as the token audience (RFC 8707).
+      MCP_RESOURCE_URL: ${MCP_RESOURCE_URL:-http://localhost:8100/mcp}
+      MCP_AUTH_AUDIENCE: ${MCP_AUTH_AUDIENCE:-nexova-mcp}
+      # Issuer used for OIDC discovery from inside the Compose network.
+      MCP_AUTH_ISSUER: ${MCP_AUTH_ISSUER_CONTAINER:-http://keycloak:8080/realms/nexova}
+      MCP_INVENTORY_API_URL: http://inventory-api:8001
+      MCP_INCIDENTS_API_URL: http://inventory-api:8001
+      # Incidents are mounted on the Inventory API, but /auth/login is served
+      # by the Supply Directory API; both share JWT_SECRET_KEY.
+      MCP_SERVICE_LOGIN_URL: ${MCP_SERVICE_LOGIN_URL:-http://suppliers-api:8000/auth/login}
+      # Service account for the authenticated Incidents API (or a static token).
+      MCP_SERVICE_EMAIL: ${MCP_SERVICE_EMAIL:-}
+      MCP_SERVICE_PASSWORD: ${MCP_SERVICE_PASSWORD:-}
+      MCP_SERVICE_TOKEN: ${MCP_SERVICE_TOKEN:-}
+      MCP_TOOL_TIMEOUT_SECONDS: ${MCP_TOOL_TIMEOUT_SECONDS:-5.0}
+      MCP_DISCOVERY_ATTEMPTS: ${MCP_DISCOVERY_ATTEMPTS:-10}
+      MCP_DISCOVERY_DELAY_SECONDS: ${MCP_DISCOVERY_DELAY_SECONDS:-2.0}
+      MCP_LOG_LEVEL: ${MCP_LOG_LEVEL:-INFO}
+    depends_on:
+      - keycloak
+      - suppliers-api
     networks:
       - nexova-net
 

@@ -114,7 +114,7 @@ def test_inventory_trace_is_ordered_and_sanitized(monkeypatch):
         SOURCE_INVENTORY,
         RouteDecision,
     )
-    from services.support_agent.tools.inventory import (
+    from services.support_agent.tools.contracts import (
         TOOL_FOUND as INV_FOUND,
         InventoryLookupResult,
         InventoryQuery,
@@ -142,7 +142,7 @@ def test_inventory_trace_is_ordered_and_sanitized(monkeypatch):
         "internal_note": "canary",
     }
     monkeypatch.setattr(
-        nodes.inventory_tool,
+        nodes.mcp_tools,
         "lookup_inventory",
         lambda query: InventoryLookupResult(INV_FOUND, [record]),
     )
