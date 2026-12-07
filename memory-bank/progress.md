@@ -429,6 +429,27 @@ Remaining risks / notes:
 1. Implementation and all planned runtime validations remain future work; sprint duration assumes backend/AI capacity and QA/reviewer support.
 2. Checkpointer compatibility, credential provisioning, and live trace capture must be confirmed during implementation kickoff.
 3. Pre-existing memory-bank staleness was reported; current LangGraph contexts and source evidence guided the plan.
+# Incident manager — paginate the incident list (2026-12-05)
+
+Scope changed:
+1. `uis/backoffice/lib/incident-manager.ts` — added `INCIDENTS_PAGE_SIZE` (30) and a pure `paginate()` helper that clamps invalid/out-of-range pages.
+2. `uis/backoffice/components/incidents/IncidentList.tsx` — 30-row pages with "Showing X–Y of N", "Page X of Y", and Previous/Next controls; resets to page 1 on any filter change; controls hidden when there is only one page.
+3. `uis/backoffice/app/globals.css` — `.incident-pagination` styles, including a narrow-screen stack rule.
+4. `uis/backoffice/app/page.tsx` — inline overview sidebar copy "Incident analyzer" → "Incident manager" for consistency.
+5. `uis/backoffice/lib/__tests__/incident-manager.test.ts` — four `paginate` tests (30-per-page slicing, partial last page, exact multiple/empty list, invalid-page clamping).
+
+What changed:
+1. Pagination is client-side only: `GET /api/incidents` is unchanged and still returns the full filtered set. `paginate()` clamps page 0/negative/NaN/out-of-range, so a status change that shrinks a filtered list never renders a blank page.
+2. Newly logged incidents remain newest-first (so page 1); the operator's page persists until a filter changes.
+
+Validation performed:
+1. `npx jest --runInBand` from the repo root: 154 passed across 18 suites (4 new pagination tests).
+2. `npx tsc --noEmit -p uis/backoffice/tsconfig.json` clean.
+3. `npm run lint` in `uis/backoffice` clean; `npm run build` passed and generated `/incidents`.
+
+Remaining risks / notes:
+1. Pagination is client-side; if incident volume grows into the thousands, switch to server-side `page`/`page_size` with a small UI change.
+2. No backend or API contract change was required; no protected path was modified.
 
 # Centralized Incident Manager — CSV analyser upgraded to browser incident logging (2026-12-05)
 

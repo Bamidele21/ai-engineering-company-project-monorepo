@@ -58,8 +58,7 @@ export function IncidentList({
   const [page, setPage] = useState(1);
 
   const pageData = paginate(incidents, page);
-  const firstRow =
-    pageData.total === 0 ? 0 : (pageData.page - 1) * INCIDENTS_PAGE_SIZE + 1;
+  const firstRow = pageData.total === 0 ? 0 : (pageData.page - 1) * INCIDENTS_PAGE_SIZE + 1;
   const lastRow = Math.min(pageData.page * INCIDENTS_PAGE_SIZE, pageData.total);
 
   const changeStatus = async (incident: Incident, status: IncidentStatus) => {
@@ -176,8 +175,8 @@ export function IncidentList({
         </p>
       ) : (
         <>
-        <div className="incident-table-wrap">
-          <table className="incident-table">
+          <div className="incident-table-wrap">
+            <table className="incident-table">
             <thead>
               <tr>
                 <th scope="col">Incident</th>
@@ -238,34 +237,34 @@ export function IncidentList({
               })}
             </tbody>
           </table>
-        </div>
+          </div>
 
-        <nav className="incident-pagination" aria-label="Incident pagination">
-          <span>
-            Showing {firstRow}–{lastRow} of {pageData.total}
-          </span>
-          {pageData.totalPages > 1 ? (
-            <div className="incident-pagination-controls">
-              <button
-                type="button"
-                onClick={() => setPage(pageData.page - 1)}
-                disabled={pageData.page <= 1}
-              >
-                ← Previous
-              </button>
-              <span>
-                Page {pageData.page} of {pageData.totalPages}
-              </span>
-              <button
-                type="button"
-                onClick={() => setPage(pageData.page + 1)}
-                disabled={pageData.page >= pageData.totalPages}
-              >
-                Next →
-              </button>
-            </div>
-          ) : null}
-        </nav>
+          <nav className="incident-pagination" aria-label="Incident pagination">
+            <span>
+              Showing {firstRow}–{lastRow} of {pageData.total}
+            </span>
+            {pageData.totalPages > 1 ? (
+              <div className="incident-pagination-controls">
+                <button
+                  type="button"
+                  onClick={() => setPage(pageData.page - 1)}
+                  disabled={pageData.page <= 1}
+                >
+                  ← Previous
+                </button>
+                <span>
+                  Page {pageData.page} of {pageData.totalPages}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setPage(pageData.page + 1)}
+                  disabled={pageData.page >= pageData.totalPages}
+                >
+                  Next →
+                </button>
+              </div>
+            ) : null}
+          </nav>
         </>
       )}
     </section>
