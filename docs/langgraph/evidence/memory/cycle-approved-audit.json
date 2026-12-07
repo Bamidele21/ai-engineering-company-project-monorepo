@@ -1,0 +1,35 @@
+{
+  "conversation_id": "cycle-approved",
+  "audit": [
+    {
+      "entry_id": "audit_1f13f3b29adb454793c961e1d3d7b0af",
+      "conversation_id": "cycle-approved",
+      "user_id": "42",
+      "run_id": "5f62449e-1dde-4141-bd85-022a19072073",
+      "proposal_id": "prop_e5743e89a6604143884242bb7beeb628",
+      "fact_id": "fact_f9fee24372ef40e3bd49a6333e2d1291",
+      "kind": "corrected_escalation_procedure",
+      "business_line": "support_outsourcing",
+      "text": "Payroll tickets for retail clients now resolve in 24 hours.",
+      "decision": "approved",
+      "reason": "",
+      "originating_message": "Actually payroll resolution for retail clients now takes 24 hours, not 48.",
+      "created_at": "2026-12-06T22:58:09.458660+00:00"
+    },
+    {
+      "entry_id": "audit_c00785f7912f407ea8e1fc64fdfb04aa",
+      "conversation_id": "cycle-approved",
+      "user_id": "42",
+      "run_id": "7cd52958-9d37-4fb3-a837-d4cf01566871",
+      "proposal_id": "prop_e5743e89a6604143884242bb7beeb628",
+      "fact_id": "",
+      "kind": "corrected_escalation_procedure",
+      "business_line": "support_outsourcing",
+      "text": "Payroll tickets for retail clients now resolve in 24 hours.",
+      "decision": "proposed",
+      "reason": "corrected SLA from the agent",
+      "originating_message": "Actually payroll resolution for retail clients now takes 24 hours, not 48.",
+      "created_at": "2026-12-06T22:58:09.443202+00:00"
+    }
+  ]
+}

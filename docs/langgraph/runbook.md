@@ -199,3 +199,50 @@ set: `docker compose build inventory-api mcp-server`.
 Do not edit `CONTEXT.md`, `company-choice.md`, `data/raw/**`, `infra/**`,
 `internal/**`, `mcps/**`, or any `.env` file without explicit approval. The
 Sprint 1/2 work only reads `.env`; configuration examples go in `.env.example`.
+
+## Agent memory operations
+
+Approved memory lives in Redis under the separate `nexova:mem:*` namespace. The
+agent falls back to an in-memory store (non-persistent) if Redis is unreachable,
+logging a warning. Compose sets `REDIS_URL` for `inventory-api` and depends on
+the `redis` service.
+
+Relevant variables (see `.env.example`):
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `MEMORY_BACKEND` | `auto` | `redis`, `memory`, or `auto` (Redis when `REDIS_URL` is set). |
+| `REDIS_URL` | — | Redis connection; Compose uses `redis://redis:6379/0`. |
+| `AGENT_MEMORY_FACT_TTL_SECONDS` | 90 days | Approved-fact expiry, refreshed on recall. |
+| `AGENT_MEMORY_PENDING_TTL_SECONDS` | 24h | Pending-proposal expiry (expires to `discarded`). |
+| `AGENT_MEMORY_MAX_PER_LINE` | 50 | Per-business-line cap before LRU eviction. |
+| `AGENT_MEMORY_AUDIT_LIMIT` | 5000 | Append-only audit list cap. |
+| `AGENT_MEMORY_LLM_DISABLED` | unset | Skips self-eval/decision model calls (tests/offline). |
+
+Multi-turn flow: send the returned `conversation_id` on the next request. The
+agent resolves any pending proposal against that reply *before* answering, so a
+bare "yes" is a decision, not a question. Only explicit approval writes memory;
+silence or ambiguity discards.
+
+Inspect audit and facts with the Redis CLI:
+
+```bash
+docker compose exec redis redis-cli LRANGE nexova:mem:audit 0 20
+docker compose exec redis redis-cli SCAN 0 MATCH 'nexova:mem:fact:*'
+```
+
+Reset the agent's memory namespace during development (never in production):
+
+```bash
+docker compose exec redis redis-cli --scan --pattern 'nexova:mem:*' | xargs -r redis-cli del
+```
+
+Regenerate the evidence cycles (no network required):
+
+```bash
+cd backrooms/services
+PYTHONPATH="../..;.." uv run python -m services.support_agent.capture_memory
+```
+
+Outputs land in `docs/langgraph/evidence/memory/` (`cycles.md`, per-turn traces,
+and audit JSON).

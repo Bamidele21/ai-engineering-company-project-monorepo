@@ -1,23 +1,37 @@
 {
-  "version": 1,
   "skills": {
+    "agent-chat-ui": {
+      "commit": "935b8a241aba255b6c790ed6c7426b6d148ab3eb",
+      "computedHash": "09f28e85869f689df3529b9c132e3a791f53698587c24b691e5a42fd7dcc1ad1",
+      "skillPath": "skills/ai-agents/agent-chat-ui/SKILL.md",
+      "source": "Quegenx/agent-skills",
+      "sourceType": "github"
+    },
     "core-web-vitals": {
-      "source": "addyosmani/web-quality-skills",
-      "sourceType": "github",
+      "computedHash": "de50c203aa9dafa8dee9dd8c06782e3fc610704b83c1c408e4c5ee2337c4cd2a",
       "skillPath": "skills/core-web-vitals/SKILL.md",
-      "computedHash": "ceaa3e9c9dfa6209ffe923714c0a093b950d0922213d0cf375c27f3d602cc857"
+      "source": "addyosmani/web-quality-skills",
+      "sourceType": "github"
+    },
+    "frontend-design": {
+      "commit": "c82f95bc9d46711013adb11f692bcd915f559ce0",
+      "computedHash": "83485963700bcf11d5bf78118facb301676b69d918fee2e45a95e7f1a2840f6c",
+      "skillPath": "skills/frontend-design/SKILL.md",
+      "source": "anthropics/skills",
+      "sourceType": "github"
     },
     "performance": {
-      "source": "addyosmani/web-quality-skills",
-      "sourceType": "github",
+      "computedHash": "06902ebc4a8b91bfb8d1a99a03f186f0535b03d1a776ef751206104ef9b86c4c",
       "skillPath": "skills/performance/SKILL.md",
-      "computedHash": "25074989a0bbf636fd92e9079270b262a1c63422ed72a854494a8241dea0fcc5"
+      "source": "addyosmani/web-quality-skills",
+      "sourceType": "github"
     },
     "vercel-react-best-practices": {
-      "source": "vercel-labs/agent-skills",
-      "sourceType": "github",
+      "computedHash": "",
       "skillPath": "skills/react-best-practices/SKILL.md",
-      "computedHash": "ca7b0c0c6e5f2750043f7f0cd72d16ac4e2abc48f9b5500d047a4b77a2506212"
+      "source": "vercel-labs/agent-skills",
+      "sourceType": "github"
     }
-  }
+  },
+  "version": 2
 }

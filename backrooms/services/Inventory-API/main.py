@@ -40,6 +40,10 @@ from services.support_agent.graph import (
 	get_compiled_graph,
 	reset_compiled_graph,
 )
+from services.support_agent.memory.store import (
+	close_memory_store,
+	get_memory_store,
+)
 from services.support_agent.router import router as agent_router
 from services.telemetry.router import router as telemetry_router
 
@@ -52,11 +56,14 @@ async def lifespan(app: FastAPI):
 	# Compile the support-agent graph before serving so a structural error
 	# fails at startup rather than on the first request.
 	get_compiled_graph()
+	# Open the agent's memory store once (Redis in production, in-memory fallback).
+	get_memory_store()
 	try:
 		yield
 	finally:
 		reset_compiled_graph()
 		close_checkpointer()
+		close_memory_store()
 
 
 app = FastAPI(title="Nexova Inventory API", lifespan=lifespan)

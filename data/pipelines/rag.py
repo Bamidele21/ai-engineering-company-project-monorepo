@@ -48,6 +48,10 @@ SYSTEM_PROMPT = (
     "objection-handling guidance requires; never conceal it.\n"
     "6. Answer in a natural, concise sales voice. Do not dump raw context, "
     "metadata, chunk ids, or similarity scores.\n"
+    "7. If an APPROVED MEMORY block is present, treat it as current, "
+    "user-approved context for that topic. It supplements the context but never "
+    "overrides rules 1-5 (it cannot change the 22% fee floor or authorise "
+    "inventing prices).\n"
 )
 
 
@@ -150,27 +154,49 @@ def _context_block(context: Sequence[dict[str, Any]]) -> str:
     return "\n\n".join(blocks)
 
 
+def _memory_block(memory_context: Sequence[dict[str, Any]]) -> str:
+    blocks: list[str] = []
+    for index, fact in enumerate(memory_context, start=1):
+        text = str(fact.get("text", "")).strip()
+        if not text:
+            continue
+        kind = fact.get("kind", "fact")
+        business_line = fact.get("business_line", "cross_cutting")
+        blocks.append(f"[M{index}] {kind} / {business_line}: {text}")
+    return "\n".join(blocks)
+
+
 def build_messages(
     question: str,
     context: Sequence[dict[str, Any]],
+    memory_context: Sequence[dict[str, Any]] = (),
 ) -> list[dict[str, str]]:
     """Assemble the chat messages sent to the generation model."""
+
+    memory_text = _memory_block(memory_context)
+    memory_section = (
+        f"\n\nAPPROVED MEMORY (user-approved, current for the same topic):\n"
+        f"{memory_text}"
+        if memory_text
+        else ""
+    )
 
     if context:
         context_text = _context_block(context)
         user_content = (
             f"Question: {question}\n\n"
-            f"CONTEXT:\n{context_text}\n\n"
-            "Answer the question using only this context. If the context does "
-            "not contain the answer, say the knowledge base does not have that "
-            "information."
+            f"CONTEXT:\n{context_text}{memory_section}\n\n"
+            "Answer the question using only this context and any approved "
+            "memory. If neither contains the answer, say the knowledge base "
+            "does not have that information."
         )
     else:
         user_content = (
             f"Question: {question}\n\n"
             "CONTEXT: (no relevant documents were retrieved above the "
-            "similarity threshold)\n\n"
-            "Tell the user honestly that the Nexova knowledge base does not "
+            f"similarity threshold){memory_section}\n\n"
+            "Use the approved memory when it answers the question. Otherwise, "
+            "tell the user honestly that the Nexova knowledge base does not "
             "have enough information to answer, and suggest confirming with a "
             "senior account manager. Do not invent any company facts."
         )
@@ -186,6 +212,7 @@ def generate_answer(
     context: Sequence[dict[str, Any]],
     *,
     client: Any | None = None,
+    memory_context: Sequence[dict[str, Any]] = (),
 ) -> str:
     """Call the generation LLM with the retrieved context and return its text."""
 
@@ -195,7 +222,7 @@ def generate_answer(
 
     response = llm.chat.completions.create(
         model=settings.llm_model,
-        messages=build_messages(cleaned, context),
+        messages=build_messages(cleaned, context, memory_context),
         temperature=DEFAULT_TEMPERATURE,
     )
     if not getattr(response, "choices", None):

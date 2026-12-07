@@ -1,0 +1,107 @@
+{
+  "trace_version": 2,
+  "run_id": "bcd01125-caa9-487f-b0ed-9f8e7062e57e",
+  "thread_id": "bcd01125-caa9-487f-b0ed-9f8e7062e57e",
+  "conversation_id": "cycle-rejected",
+  "question": "What does the finance client prefer when wrapping up?",
+  "started_at": "2026-12-06T22:58:09.531300+00:00",
+  "finished_at": "2026-12-06T22:58:09.539863+00:00",
+  "outcome": "no_information",
+  "answer": "I don't have enough information in the Nexova knowledge base to answer that. I can only answer questions covered by our company documentation, so please confirm the details with a senior account manager.",
+  "error": null,
+  "failed_node": null,
+  "route": "rag",
+  "source_plan": [
+    "rag"
+  ],
+  "sources": [
+    "rag"
+  ],
+  "incident_query": {
+    "incident_id": null,
+    "filters": {}
+  },
+  "inventory_query": {
+    "product_id": null,
+    "name": null,
+    "sku": null,
+    "category": null,
+    "office": null
+  },
+  "tool_result": null,
+  "inventory_result": null,
+  "memory_decision": null,
+  "memory_proposal": null,
+  "memory_facts": [],
+  "events": [
+    {
+      "seq": 0,
+      "node": "receive_question",
+      "at": "2026-12-06T22:58:09.534350+00:00",
+      "question": "What does the finance client prefer when wrapping up?",
+      "outcome": "received"
+    },
+    {
+      "seq": 1,
+      "node": "resolve_pending",
+      "at": "2026-12-06T22:58:09.535252+00:00"
+    },
+    {
+      "seq": 2,
+      "node": "recall_memory",
+      "at": "2026-12-06T22:58:09.535822+00:00",
+      "memory_facts": []
+    },
+    {
+      "seq": 3,
+      "node": "classify_request",
+      "at": "2026-12-06T22:58:09.536856+00:00",
+      "route": "rag",
+      "source_plan": [
+        "rag"
+      ],
+      "policy_question": "What does the finance client prefer when wrapping up?",
+      "incident_question": "What does the finance client prefer when wrapping up?",
+      "inventory_question": "What does the finance client prefer when wrapping up?",
+      "outcome": "classified",
+      "incident_query": {
+        "incident_id": null,
+        "filters": {}
+      },
+      "inventory_query": {
+        "product_id": null,
+        "name": null,
+        "sku": null,
+        "category": null,
+        "office": null
+      }
+    },
+    {
+      "seq": 4,
+      "node": "retrieve_context",
+      "at": "2026-12-06T22:58:09.537626+00:00",
+      "outcome": "retrieved",
+      "context_count": 0,
+      "source_documents": [],
+      "sources": [
+        "rag"
+      ]
+    },
+    {
+      "seq": 5,
+      "node": "no_information",
+      "at": "2026-12-06T22:58:09.538437+00:00",
+      "outcome": "no_information",
+      "answer": "I don't have enough information in the Nexova knowledge base to answer that. I can only answer questions covered by our company documentation, so please confirm the details with a senior account manager."
+    },
+    {
+      "seq": 6,
+      "node": "self_evaluate",
+      "at": "2026-12-06T22:58:09.539488+00:00"
+    }
+  ],
+  "langsmith": {
+    "tracing_enabled": false,
+    "project": "nexova-support-agent"
+  }
+}

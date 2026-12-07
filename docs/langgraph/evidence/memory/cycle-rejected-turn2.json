@@ -1,0 +1,60 @@
+{
+  "trace_version": 2,
+  "run_id": "cd565b4a-1d49-419a-9c80-0820654835a8",
+  "thread_id": "cd565b4a-1d49-419a-9c80-0820654835a8",
+  "conversation_id": "cycle-rejected",
+  "question": "No, don't remember that.",
+  "started_at": "2026-12-06T22:58:09.516572+00:00",
+  "finished_at": "2026-12-06T22:58:09.521388+00:00",
+  "outcome": "memory_ack",
+  "answer": "Understood — I won't save that.",
+  "error": null,
+  "failed_node": null,
+  "route": null,
+  "source_plan": [],
+  "sources": [],
+  "incident_query": null,
+  "inventory_query": null,
+  "tool_result": null,
+  "inventory_result": null,
+  "memory_decision": {
+    "proposal_id": "prop_cbaebfcbaba24cc68093ec72c2472be5",
+    "decision": "rejected",
+    "applied": false,
+    "reason": ""
+  },
+  "memory_proposal": null,
+  "memory_facts": [],
+  "events": [
+    {
+      "seq": 0,
+      "node": "receive_question",
+      "at": "2026-12-06T22:58:09.519342+00:00",
+      "question": "No, don't remember that.",
+      "outcome": "received"
+    },
+    {
+      "seq": 1,
+      "node": "resolve_pending",
+      "at": "2026-12-06T22:58:09.520279+00:00",
+      "outcome": "memory_ack",
+      "memory_decision": {
+        "proposal_id": "prop_cbaebfcbaba24cc68093ec72c2472be5",
+        "decision": "rejected",
+        "applied": false,
+        "reason": ""
+      }
+    },
+    {
+      "seq": 2,
+      "node": "proposal_ack",
+      "at": "2026-12-06T22:58:09.521026+00:00",
+      "outcome": "memory_ack",
+      "answer": "Understood — I won't save that."
+    }
+  ],
+  "langsmith": {
+    "tracing_enabled": false,
+    "project": "nexova-support-agent"
+  }
+}

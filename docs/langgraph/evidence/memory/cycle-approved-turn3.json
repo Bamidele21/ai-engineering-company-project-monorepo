@@ -1,0 +1,121 @@
+{
+  "trace_version": 2,
+  "run_id": "75ae955c-832d-41d0-af59-147d598552f2",
+  "thread_id": "75ae955c-832d-41d0-af59-147d598552f2",
+  "conversation_id": "cycle-approved",
+  "question": "How long does payroll resolution take for retail clients now?",
+  "started_at": "2026-12-06T22:58:09.475261+00:00",
+  "finished_at": "2026-12-06T22:58:09.486569+00:00",
+  "outcome": "answered",
+  "answer": "Retail payroll tickets now resolve in 24 hours.",
+  "error": null,
+  "failed_node": null,
+  "route": "rag",
+  "source_plan": [
+    "rag"
+  ],
+  "sources": [
+    "rag"
+  ],
+  "incident_query": {
+    "incident_id": null,
+    "filters": {}
+  },
+  "inventory_query": {
+    "product_id": null,
+    "name": null,
+    "sku": null,
+    "category": null,
+    "office": null
+  },
+  "tool_result": null,
+  "inventory_result": null,
+  "memory_decision": null,
+  "memory_proposal": null,
+  "memory_facts": [
+    {
+      "fact_id": "fact_f9fee24372ef40e3bd49a6333e2d1291",
+      "kind": "corrected_escalation_procedure",
+      "business_line": "support_outsourcing",
+      "text": "Payroll tickets for retail clients now resolve in 24 hours."
+    }
+  ],
+  "events": [
+    {
+      "seq": 0,
+      "node": "receive_question",
+      "at": "2026-12-06T22:58:09.478061+00:00",
+      "question": "How long does payroll resolution take for retail clients now?",
+      "outcome": "received"
+    },
+    {
+      "seq": 1,
+      "node": "resolve_pending",
+      "at": "2026-12-06T22:58:09.482327+00:00"
+    },
+    {
+      "seq": 2,
+      "node": "recall_memory",
+      "at": "2026-12-06T22:58:09.482867+00:00",
+      "memory_facts": [
+        {
+          "fact_id": "fact_f9fee24372ef40e3bd49a6333e2d1291",
+          "kind": "corrected_escalation_procedure",
+          "business_line": "support_outsourcing",
+          "text": "Payroll tickets for retail clients now resolve in 24 hours."
+        }
+      ]
+    },
+    {
+      "seq": 3,
+      "node": "classify_request",
+      "at": "2026-12-06T22:58:09.483791+00:00",
+      "route": "rag",
+      "source_plan": [
+        "rag"
+      ],
+      "policy_question": "How long does payroll resolution take for retail clients now?",
+      "incident_question": "How long does payroll resolution take for retail clients now?",
+      "inventory_question": "How long does payroll resolution take for retail clients now?",
+      "outcome": "classified",
+      "incident_query": {
+        "incident_id": null,
+        "filters": {}
+      },
+      "inventory_query": {
+        "product_id": null,
+        "name": null,
+        "sku": null,
+        "category": null,
+        "office": null
+      }
+    },
+    {
+      "seq": 4,
+      "node": "retrieve_context",
+      "at": "2026-12-06T22:58:09.484512+00:00",
+      "outcome": "retrieved",
+      "context_count": 0,
+      "source_documents": [],
+      "sources": [
+        "rag"
+      ]
+    },
+    {
+      "seq": 5,
+      "node": "generate_answer",
+      "at": "2026-12-06T22:58:09.485433+00:00",
+      "outcome": "answered",
+      "answer": "Retail payroll tickets now resolve in 24 hours."
+    },
+    {
+      "seq": 6,
+      "node": "self_evaluate",
+      "at": "2026-12-06T22:58:09.486210+00:00"
+    }
+  ],
+  "langsmith": {
+    "tracing_enabled": false,
+    "project": "nexova-support-agent"
+  }
+}

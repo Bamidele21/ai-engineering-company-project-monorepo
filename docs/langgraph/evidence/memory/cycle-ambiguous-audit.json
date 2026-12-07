@@ -1,0 +1,35 @@
+{
+  "conversation_id": "cycle-ambiguous",
+  "audit": [
+    {
+      "entry_id": "audit_46b6ae07b5ba4eccbb817933ae87b22a",
+      "conversation_id": "cycle-ambiguous",
+      "user_id": "42",
+      "run_id": "86d0022e-90dc-4745-b5f9-1e765d532c27",
+      "proposal_id": "prop_59d9628c9c3543f3a9553fa6a4fb2bdd",
+      "fact_id": "",
+      "kind": "client_preference",
+      "business_line": "support_outsourcing",
+      "text": "Finance-sector clients always want email confirmation before a ticket is closed.",
+      "decision": "discarded",
+      "reason": "ambiguous",
+      "originating_message": "The finance client always wants email confirmation before closing.",
+      "created_at": "2026-12-06T22:58:09.570748+00:00"
+    },
+    {
+      "entry_id": "audit_d6821371fe564ce18b3d7d622f438f70",
+      "conversation_id": "cycle-ambiguous",
+      "user_id": "42",
+      "run_id": "322080b2-2658-4436-a41e-3c806b1d88f4",
+      "proposal_id": "prop_59d9628c9c3543f3a9553fa6a4fb2bdd",
+      "fact_id": "",
+      "kind": "client_preference",
+      "business_line": "support_outsourcing",
+      "text": "Finance-sector clients always want email confirmation before a ticket is closed.",
+      "decision": "proposed",
+      "reason": "recurring client preference",
+      "originating_message": "The finance client always wants email confirmation before closing.",
+      "created_at": "2026-12-06T22:58:09.557551+00:00"
+    }
+  ]
+}

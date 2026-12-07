@@ -1,5 +1,80 @@
 # Progress
 
+# Incident manager — restore client-side pagination (2026-12-06)
+
+Scope changed:
+1. `uis/backoffice/lib/incident-manager.ts` — added `INCIDENTS_PAGE_SIZE` (30), `PaginationResult`, and a pure `paginate()` with page clamping.
+2. `uis/backoffice/components/incidents/IncidentList.tsx` — page state, 30-row slicing, filter changes reset to page 1, Previous/Next controls with "Showing X–Y of N".
+3. `uis/backoffice/app/globals.css` — `.incident-pagination*` styles and responsive rule.
+4. `uis/backoffice/lib/__tests__/incident-manager.test.ts` — paginate happy/edge/clamping tests.
+5. `uis/backoffice/app/page.tsx` — legacy nav label "Incident analyzer" → "Incident manager".
+
+What changed:
+1. Restored the pagination lost when the `centralized-incident-manager` branch (commit `195f1ef`) was never merged into the current `mcp-tools` line. Behavior matches the original: client-side 30 rows/page over the already-filtered incident list (the API contract is unchanged).
+2. The pure `paginate()` handles empty lists (page 1 of 1), partial last pages, exact multiples, and clamps 0/negative/NaN/out-of-range pages.
+
+Validation performed:
+1. `npx jest --runInBand uis/backoffice/lib/__tests__/incident-manager.test.ts uis/backoffice/lib/__tests__/assistant.test.ts` → 28 passed.
+2. Full `npx jest --runInBand` → 161 passed across 19 suites.
+3. `npx tsc --noEmit -p uis/backoffice/tsconfig.json` clean; `npm run lint` in `uis/backoffice` clean.
+
+Remaining risks / notes:
+1. Pagination is client-side, so the API still returns the full filtered list; server-side pagination would be a larger contract change.
+2. No protected path modified; no commit performed.
+
+# Agent memory + self-improvement — implementation (2026-12-06)
+
+Scope changed:
+1. `backrooms/services/support_agent/memory/` (new) — `models.py`, `guard.py`, `store.py` (Redis + in-memory), `consolidation.py`, `self_eval.py`, `confirmation.py`, `util.py`, `__init__.py`.
+2. `support_agent/memory_nodes.py` (new) — `resolve_pending`, `recall_memory`, `self_evaluate`, `proposal_ack` nodes and routing.
+3. `support_agent/state.py`, `nodes.py`, `graph.py`, `tracing.py`, `router.py`, `models.py` — memory state fields/outcome, RAG memory context, new nodes/edges, sanitized memory traces, `conversation_id` request/response.
+4. `data/pipelines/rag.py` — optional `memory_context` in `build_messages`/`generate_answer` (supplemental, guardrails preserved).
+5. `Inventory-API/main.py` — open/close the memory store in the lifespan.
+6. `Inventory-API/tests/test_agent_query.py`, `support_agent/tests/*` — updated sequences + new `test_memory_guard/store/self_eval/confirmation/memory_graph` suites.
+7. `support_agent/capture_memory.py` (new) + `docs/langgraph/evidence/memory/*` (new) — approved, rejected, and ambiguous cycles.
+8. `uis/backoffice/lib/assistant.ts`, `app/assistant/page.tsx`, `components/assistant/AssistantChat.tsx`, `lib/__tests__/assistant.test.ts` (new); `BackofficeShell.tsx` nav + `globals.css` — chat UI with proposal/confirm controls.
+9. `docker-compose.yml` (developer-approved) — `inventory-api` `REDIS_URL`, `MEMORY_BACKEND`, memory TTL/cap env, `depends_on: redis`.
+10. `.env.example`, `docs/langgraph/design.md`, `docs/langgraph/runbook.md` — memory config and operations.
+
+What changed:
+1. Approved facts live only in the separate `nexova:mem:*` namespace (never the Qdrant `*_knowledge` collection), read/written through an explicit `MemoryStore` interface; Redis is production, in-memory is a test/offline fallback.
+2. Self-evaluation is one strict-JSON call after the answer; it only proposes. A guard blocks candidate PII, salary/negotiation, commercial terms, one-off corrections, and single-incident UUIDs before anything is stored.
+3. The user's next message is classified `approve/reject/edit/unrelated/ambiguous`; only explicit approval/edit writes, ambiguity/silence discards, and every outcome (proposed/approved/rejected/edited/discarded/blocked/expired) is appended to an auditable log.
+4. One pending proposal per conversation (24h TTL); a decision can be combined with a new question in the same message. `recall_memory` injects up to five approved facts so a correction is reflected in a later answer, even when RAG returns nothing.
+5. Consolidation dedupes/supersedes by fingerprint, caps each business line with LRU eviction, and expires facts (90 days, refreshed on use).
+6. `POST /agent/query` accepts/returns `conversation_id` and returns `memory_proposal`/`memory_decision`; the backoffice `/assistant` page drives the propose → confirm flow.
+
+Validation performed:
+1. `uv run pytest -q` from `backrooms/services` → 512 passed (full suite; includes new memory guard/store/self-eval/confirmation/graph tests and endpoint conversation/memory tests).
+2. `npx jest --runInBand` from repo root → 157 passed across 19 suites (7 new assistant client tests).
+3. `npx tsc --noEmit -p uis/backoffice/tsconfig.json` clean; `npm run lint` in `uis/backoffice` clean.
+4. `docker compose config -q` passed.
+5. `PYTHONPATH="../..;.." uv run python -m services.support_agent.capture_memory` → approved, rejected, and ambiguous cycles captured to `docs/langgraph/evidence/memory/`.
+
+Remaining risks / notes:
+1. Self-eval and decision calls are probabilistic; strict parsing plus safe fallbacks (no proposal / discard) keep them honest. They are disabled in tests.
+2. Redis outage degrades to a non-persistent in-memory store with a warning; production evidence uses the real service.
+3. Conversation continuity is keyed by `conversation_id` (the UI persists it); LangGraph checkpoint threads remain per run by design.
+4. `docker-compose.yml` was edited with explicit developer approval; `.env`, `mcps/**`, `infra/**`, `data/raw/**`, and `CONTEXT.md` were untouched. No commit performed (left to the developer).
+
+# Agent memory — architecture decision: Redis (2026-12-06)
+
+Scope changed:
+1. `docs/langgraph/memory-design.md` (new) — architecture decision record for Milestone 8 Part 1 agent memory.
+
+What changed:
+1. Records the chosen persistent backend (Redis, separate `nexova:mem:*` namespace) and why it fits the agent's episodic, keyed, TTL-bounded, auditable memory.
+2. Documents the memorable/forbidden fact rules from the BRIEFING, the read/write interface, consolid+cleanup policy, approval-gated writes, poisoning defence, bilingual base language, and non-goals.
+3. Rules out VectorDB, knowledge graph, fine-tuning, SQLite, JSON file, and system-prompt accumulation with rationale.
+
+Validation performed:
+1. Documentation-only exemption under `.agents/rules/test-coverage.md` exception #1: no functional behaviour changed, so application tests were not run.
+2. No protected path was modified (`.env`, `mcps/**`, `infra/**`, `data/raw/**`, `CONTEXT.md` untouched). No commit performed.
+
+Remaining risks / notes:
+1. Implementation (memory core, graph/API wiring, UI, evidence cycles) is still pending and will follow the reviewed plan.
+2. `docker-compose.yml` will need `REDIS_URL` + `depends_on: redis` for `inventory-api` (developer-approved).
+
 # Cleanup: service user removed, static MCP service token (2026-12-06)
 
 1. Restored `backrooms/services/Supply_directory_API/suppliers_db.json` to HEAD; only the original active user id 1 remains, and the temporary `mcp-service` user is gone.

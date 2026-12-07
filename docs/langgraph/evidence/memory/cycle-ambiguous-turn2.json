@@ -1,0 +1,60 @@
+{
+  "trace_version": 2,
+  "run_id": "86d0022e-90dc-4745-b5f9-1e765d532c27",
+  "thread_id": "86d0022e-90dc-4745-b5f9-1e765d532c27",
+  "conversation_id": "cycle-ambiguous",
+  "question": "Hmm, not sure right now.",
+  "started_at": "2026-12-06T22:58:09.567612+00:00",
+  "finished_at": "2026-12-06T22:58:09.572735+00:00",
+  "outcome": "memory_ack",
+  "answer": "I wasn't sure you wanted me to save that, so I've discarded it.",
+  "error": null,
+  "failed_node": null,
+  "route": null,
+  "source_plan": [],
+  "sources": [],
+  "incident_query": null,
+  "inventory_query": null,
+  "tool_result": null,
+  "inventory_result": null,
+  "memory_decision": {
+    "proposal_id": "prop_59d9628c9c3543f3a9553fa6a4fb2bdd",
+    "decision": "discarded",
+    "applied": false,
+    "reason": "ambiguous"
+  },
+  "memory_proposal": null,
+  "memory_facts": [],
+  "events": [
+    {
+      "seq": 0,
+      "node": "receive_question",
+      "at": "2026-12-06T22:58:09.570538+00:00",
+      "question": "Hmm, not sure right now.",
+      "outcome": "received"
+    },
+    {
+      "seq": 1,
+      "node": "resolve_pending",
+      "at": "2026-12-06T22:58:09.571562+00:00",
+      "outcome": "memory_ack",
+      "memory_decision": {
+        "proposal_id": "prop_59d9628c9c3543f3a9553fa6a4fb2bdd",
+        "decision": "discarded",
+        "applied": false,
+        "reason": "ambiguous"
+      }
+    },
+    {
+      "seq": 2,
+      "node": "proposal_ack",
+      "at": "2026-12-06T22:58:09.572376+00:00",
+      "outcome": "memory_ack",
+      "answer": "I wasn't sure you wanted me to save that, so I've discarded it."
+    }
+  ],
+  "langsmith": {
+    "tracing_enabled": false,
+    "project": "nexova-support-agent"
+  }
+}

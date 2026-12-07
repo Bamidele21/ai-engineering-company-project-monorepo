@@ -55,10 +55,11 @@ def test_agent_query_delegates_to_compiled_graph(
     )
 
     assert response.status_code == 200
-    assert response.json() == {
-        "answer": "The 8-week programme starts at 6,200 USD.",
-        "run_id": "run-123",
-    }
+    body = response.json()
+    assert body["answer"] == "The 8-week programme starts at 6,200 USD."
+    assert body["run_id"] == "run-123"
+    assert body["conversation_id"]
+    assert "memory_proposal" not in body
     assert captured["graph"] is sentinel
     assert captured["question"] == "How much is the 8-week programme?"
 
@@ -154,7 +155,7 @@ def test_agent_query_end_to_end_with_real_graph_and_fake_rag(
     monkeypatch.setattr(
         nodes.rag_pipeline,
         "generate_answer",
-        lambda question, context: "An 8-week programme starts at 6,200 USD.",
+        lambda question, context, **kwargs: "An 8-week programme starts at 6,200 USD.",
     )
 
     response = inventory_client.post(
@@ -241,3 +242,61 @@ def test_agent_query_routes_to_inventory_and_answers(
     body = response.json()
     assert "30 units" in body["answer"]
     assert body["run_id"]
+
+
+def test_agent_query_accepts_and_echoes_conversation_id(
+    inventory_client, auth_headers, monkeypatch
+):
+    captured: dict = {}
+    monkeypatch.setattr(agent_router, "get_compiled_graph", lambda: object())
+
+    def fake_run_graph(graph, question, **kwargs):
+        captured.update(kwargs)
+        return _result(OUTCOME_ANSWERED, "ok")
+
+    monkeypatch.setattr(agent_router, "run_graph", fake_run_graph)
+
+    response = inventory_client.post(
+        "/agent/query",
+        headers=auth_headers,
+        json={"question": "any question", "conversation_id": "conv-9"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["conversation_id"] == "conv-9"
+    assert captured["conversation_id"] == "conv-9"
+    assert captured["user_id"]
+
+
+def test_agent_query_returns_memory_proposal_and_decision(
+    inventory_client, auth_headers, monkeypatch
+):
+    monkeypatch.setattr(agent_router, "get_compiled_graph", lambda: object())
+    result = TraceResult(
+        run_id="run-1",
+        thread_id="run-1",
+        outcome=OUTCOME_ANSWERED,
+        answer="ok",
+        trace={},
+        memory_proposal={
+            "proposal_id": "prop-1",
+            "kind": "client_preference",
+            "business_line": "support_outsourcing",
+            "text": "Finance clients want email confirmation.",
+        },
+        memory_decision={
+            "proposal_id": "prop-0",
+            "decision": "approved",
+            "applied": True,
+        },
+    )
+    monkeypatch.setattr(agent_router, "run_graph", lambda *a, **k: result)
+
+    response = inventory_client.post(
+        "/agent/query", headers=auth_headers, json={"question": "any question"}
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["memory_proposal"]["kind"] == "client_preference"
+    assert body["memory_decision"]["decision"] == "approved"

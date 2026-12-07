@@ -33,6 +33,7 @@ OUTCOME_INVENTORY_EMPTY = "inventory_empty"
 OUTCOME_INVENTORY_NOT_FOUND = "inventory_not_found"
 OUTCOME_INVENTORY_FALLBACK = "inventory_fallback"
 OUTCOME_COMPOSED = "composed"
+OUTCOME_MEMORY_ACK = "memory_ack"
 OUTCOME_ERROR = "error"
 
 
@@ -59,6 +60,14 @@ class AgentState(TypedDict, total=False):
     outcome: str
     error: str
     failed_node: str
+    conversation_id: str
+    user_id: str
+    run_id: str
+    memory_context: list[dict[str, Any]]
+    memory_decision: dict[str, Any]
+    memory_proposal: dict[str, Any]
+    pending_proposal_id: str
+    proposal_ack_text: str
 
 
 STATE_KEYS = frozenset(AgentState.__annotations__)
