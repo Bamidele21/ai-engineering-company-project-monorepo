@@ -73,6 +73,13 @@ services:
       MCP_AGENT_SCOPES: ${MCP_AGENT_SCOPES:-incidents:read inventory:read}
       MCP_AGENT_TIMEOUT_SECONDS: ${MCP_AGENT_TIMEOUT_SECONDS:-10.0}
       AGENT_ROUTING_LLM_DISABLED: ${AGENT_ROUTING_LLM_DISABLED:-}
+      # Support-agent approved memory. Redis is the production backend; the
+      # agent falls back to an in-memory store if Redis is unreachable.
+      REDIS_URL: redis://redis:6379/0
+      MEMORY_BACKEND: ${MEMORY_BACKEND:-redis}
+      AGENT_MEMORY_FACT_TTL_SECONDS: ${AGENT_MEMORY_FACT_TTL_SECONDS:-7776000}
+      AGENT_MEMORY_PENDING_TTL_SECONDS: ${AGENT_MEMORY_PENDING_TTL_SECONDS:-86400}
+      AGENT_MEMORY_MAX_PER_LINE: ${AGENT_MEMORY_MAX_PER_LINE:-50}
     volumes:
       - ./backrooms/services:/app/backrooms/services
       # The reporting router imports data.pipelines from the repository root.
@@ -96,6 +103,7 @@ services:
       - prefect-server
       - qdrant
       - mcp-server
+      - redis
     networks:
       - nexova-net
 

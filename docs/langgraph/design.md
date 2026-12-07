@@ -375,3 +375,72 @@ branch. Existing RAG tests remain a separate acceptance gate.
 - Inventory product matching is fuzzy. The LLM extracts the product phrase and
   the tool matches name substring/SKU; empty results stay honest rather than
   guessing a stock level.
+
+## Milestone 8 — Agent memory and self-improvement
+
+The same graph now carries approved episodic memory. The architecture rationale
+(why Redis, what must never be stored, consolidation, poisoning defence) lives
+in `docs/langgraph/memory-design.md`; this section describes how it fits the
+agent.
+
+### Memory components
+
+| Component | File | Responsibility |
+|---|---|---|
+| Guard | `memory/guard.py` | Allows only the BRIEFING kinds/business lines; blocks candidate PII, salary/negotiation, commercial terms, one-off corrections, and single-incident UUIDs. |
+| Store | `memory/store.py` | `MemoryStore` interface with Redis (production) and in-memory (tests/offline) implementations in the separate `nexova:mem:*` namespace. |
+| Self-evaluation | `memory/self_eval.py` | One strict-JSON model call that proposes a fact or nothing; parse failures never propose. |
+| Decision classifier | `memory/confirmation.py` | Explicit `approve/reject/edit/unrelated/ambiguous` label against the pending proposal, never a substring match. |
+| Consolidation | `memory/consolidation.py` | Stable fingerprints, dedupe/supersede, per-line cap, LRU eviction, TTL. |
+| Nodes | `memory_nodes.py` | `resolve_pending`, `recall_memory`, `self_evaluate`, `proposal_ack`. |
+
+Memory is **not** written into the company Qdrant `*_knowledge` collection and
+is never assembled by appending to the system prompt.
+
+### Graph changes
+
+```text
+START -> receive_question
+  invalid            -> invalid_input -> END
+  valid              -> resolve_pending
+                          ack only        -> proposal_ack -> END
+                          else/decision+q -> recall_memory -> classify_request -> ...
+  ... answer terminals (render_*, compose, no_information, clarification)
+                     -> self_evaluate -> END
+  invalid_input / safe_error -> END
+```
+
+- `resolve_pending` runs **before** routing any new question so a reply of
+  "yes" is never mistaken for a policy question. It classifies the decision,
+  writes only on approval, audits every outcome, and clears the single pending
+  proposal.
+- `recall_memory` loads up to five approved facts relevant to the question and
+  stores them in `memory_context`. Retrieval may be empty while memory is
+  present: `route_after_retrieve` then still generates an answer from the
+  approved fact (the fact is supplemental context, never a bypass of the
+  pricing/fee guardrails).
+- `self_evaluate` runs after every answer terminal. When nothing is pending and
+  the guard allows it, it stores a pending proposal (TTL 24h) and appends
+  "Want me to remember that for next time?" to the same answer. It never writes
+  the fact at this step.
+- Decisions and their outcomes are append-only in `nexova:mem:audit` with
+  conversation, user, run, proposal, fact, timestamp, and originating message.
+
+### State and API additions
+
+New state fields: `conversation_id`, `user_id`, `run_id`, `memory_context`,
+`memory_decision`, `memory_proposal`, `pending_proposal_id`,
+`proposal_ack_text`, plus `OUTCOME_MEMORY_ACK`.
+
+`POST /agent/query` accepts an optional `conversation_id` (generated if
+absent), derives the author from the authenticated user, and returns
+`conversation_id`, `memory_proposal`, and `memory_decision` when relevant.
+Conversation continuity is keyed by `conversation_id` in the store; the
+LangGraph checkpoint thread remains per run.
+
+### Evidence
+
+`backrooms/services/support_agent/capture_memory.py` produces the two required
+cycles (approved + rejected) and an ambiguous discard under
+`docs/langgraph/evidence/memory/`: per-turn sanitized traces, audit JSON, and a
+readable `cycles.md`.

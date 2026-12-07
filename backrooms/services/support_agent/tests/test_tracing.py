@@ -33,11 +33,17 @@ def test_run_graph_records_ordered_sanitized_events(monkeypatch):
     nodes_run = [event["node"] for event in result.trace["events"]]
     assert nodes_run == [
         "receive_question",
+        "resolve_pending",
+        "recall_memory",
         "classify_request",
         "retrieve_context",
         "generate_answer",
+        "self_evaluate",
     ]
-    retrieve_event = result.trace["events"][2]
+    retrieve_event = next(
+        event for event in result.trace["events"]
+        if event["node"] == "retrieve_context"
+    )
     assert retrieve_event["context_count"] == 1
     assert retrieve_event["source_documents"] == ["pricing-model"]
     assert "text" not in retrieve_event
@@ -52,7 +58,7 @@ def test_run_graph_records_ordered_sanitized_events(monkeypatch):
 def test_failed_generation_is_traced_with_failed_node(monkeypatch):
     monkeypatch.setattr(nodes.rag_pipeline, "retrieve", make_retrieve())
 
-    def boom(question, context):
+    def boom(question, context, **kwargs):
         raise RuntimeError("model down")
 
     monkeypatch.setattr(nodes.rag_pipeline, "generate_answer", boom)

@@ -211,7 +211,7 @@ def receive_question(state: dict[str, Any]) -> dict[str, Any]:
 def route_after_receive(state: dict[str, Any]) -> str:
     if state.get("outcome") == OUTCOME_INVALID_INPUT:
         return "invalid_input"
-    return "classify_request"
+    return "resolve_pending"
 
 
 def classify_request(state: dict[str, Any]) -> dict[str, Any]:
@@ -280,17 +280,18 @@ def retrieve_context(state: dict[str, Any]) -> dict[str, Any]:
 
 def route_after_retrieve(state: dict[str, Any]) -> str:
     plan = _plan(state)
+    has_memory = bool(state.get("memory_context"))
 
     if plan == [SOURCE_RAG]:
         if state.get("outcome") == OUTCOME_RETRIEVAL_ERROR:
             return "safe_error"
-        if state.get("context"):
+        if state.get("context") or has_memory:
             return "generate_answer"
         return "no_information"
 
     # A multi-source request must still run the tools even when retrieval fails
     # or is empty: a missing policy answer must not block the requested lookup.
-    if state.get("context"):
+    if state.get("context") or has_memory:
         return "generate_answer"
     return _route_to_source(_pending_source(state))
 
@@ -300,8 +301,11 @@ def generate_answer(state: dict[str, Any]) -> dict[str, Any]:
 
     question = state.get("policy_question") or state["question"]
     context = list(state.get("context") or [])
+    memory_context = list(state.get("memory_context") or [])
     try:
-        answer = rag_pipeline.generate_answer(question, context)
+        answer = rag_pipeline.generate_answer(
+            question, context, memory_context=memory_context
+        )
     except Exception as error:  # noqa: BLE001 - mapped to safe_error by routing
         logger.warning("agent generation failed: %s", error)
         return {
@@ -317,7 +321,7 @@ def route_after_generate(state: dict[str, Any]) -> str:
     if _plan(state) == [SOURCE_RAG]:
         if state.get("outcome") == OUTCOME_GENERATION_ERROR:
             return "safe_error"
-        return "end"
+        return "self_evaluate"
     # Multi-source: continue with the tools; composition reports whichever
     # policy portion succeeded (or could not be confirmed).
     return _route_to_source(_pending_source(state))

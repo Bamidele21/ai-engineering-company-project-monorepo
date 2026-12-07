@@ -248,9 +248,12 @@ def test_incident_route_skips_rag_and_renders_status(monkeypatch):
     assert "generate_answer" not in nodes_run
     assert nodes_run == [
         "receive_question",
+        "resolve_pending",
+        "recall_memory",
         "classify_request",
         "lookup_incident",
         "render_incident",
+        "self_evaluate",
     ]
     assert result.outcome == OUTCOME_INCIDENT_FOUND
     assert result.trace["sources"] == ["incident"]
@@ -345,8 +348,11 @@ def test_clarify_route_runs_no_sources(monkeypatch):
 
     assert _trace_nodes(result) == [
         "receive_question",
+        "resolve_pending",
+        "recall_memory",
         "classify_request",
         "request_clarification",
+        "self_evaluate",
     ]
     assert result.outcome == OUTCOME_CLARIFICATION
     assert result.trace["sources"] == []
@@ -392,9 +398,12 @@ def test_inventory_only_skips_rag_and_incident(monkeypatch):
     nodes_run = _trace_nodes(result)
     assert nodes_run == [
         "receive_question",
+        "resolve_pending",
+        "recall_memory",
         "classify_request",
         "lookup_inventory",
         "render_inventory",
+        "self_evaluate",
     ]
     assert result.trace["sources"] == ["inventory"]
     assert result.outcome == OUTCOME_INVENTORY_FOUND

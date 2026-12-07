@@ -1,0 +1,121 @@
+{
+  "trace_version": 2,
+  "run_id": "5f62449e-1dde-4141-bd85-022a19072073",
+  "thread_id": "5f62449e-1dde-4141-bd85-022a19072073",
+  "conversation_id": "cycle-approved",
+  "question": "Yes, remember that. Also, what is the minimum support contract?",
+  "started_at": "2026-12-06T22:58:09.455559+00:00",
+  "finished_at": "2026-12-06T22:58:09.464113+00:00",
+  "outcome": "answered",
+  "answer": "The minimum support outsourcing contract is 6 months.",
+  "error": null,
+  "failed_node": null,
+  "route": "rag",
+  "source_plan": [
+    "rag"
+  ],
+  "sources": [
+    "rag"
+  ],
+  "incident_query": {
+    "incident_id": null,
+    "filters": {}
+  },
+  "inventory_query": {
+    "product_id": null,
+    "name": null,
+    "sku": null,
+    "category": null,
+    "office": null
+  },
+  "tool_result": null,
+  "inventory_result": null,
+  "memory_decision": {
+    "proposal_id": "prop_e5743e89a6604143884242bb7beeb628",
+    "decision": "approved",
+    "applied": true,
+    "reason": ""
+  },
+  "memory_proposal": null,
+  "memory_facts": [],
+  "events": [
+    {
+      "seq": 0,
+      "node": "receive_question",
+      "at": "2026-12-06T22:58:09.458305+00:00",
+      "question": "Yes, remember that. Also, what is the minimum support contract?",
+      "outcome": "received"
+    },
+    {
+      "seq": 1,
+      "node": "resolve_pending",
+      "at": "2026-12-06T22:58:09.459519+00:00",
+      "question": "what is the minimum support contract?",
+      "memory_decision": {
+        "proposal_id": "prop_e5743e89a6604143884242bb7beeb628",
+        "decision": "approved",
+        "applied": true,
+        "reason": ""
+      }
+    },
+    {
+      "seq": 2,
+      "node": "recall_memory",
+      "at": "2026-12-06T22:58:09.460028+00:00",
+      "memory_facts": []
+    },
+    {
+      "seq": 3,
+      "node": "classify_request",
+      "at": "2026-12-06T22:58:09.461084+00:00",
+      "route": "rag",
+      "source_plan": [
+        "rag"
+      ],
+      "policy_question": "what is the minimum support contract?",
+      "incident_question": "what is the minimum support contract?",
+      "inventory_question": "what is the minimum support contract?",
+      "outcome": "classified",
+      "incident_query": {
+        "incident_id": null,
+        "filters": {}
+      },
+      "inventory_query": {
+        "product_id": null,
+        "name": null,
+        "sku": null,
+        "category": null,
+        "office": null
+      }
+    },
+    {
+      "seq": 4,
+      "node": "retrieve_context",
+      "at": "2026-12-06T22:58:09.461843+00:00",
+      "outcome": "retrieved",
+      "context_count": 1,
+      "source_documents": [
+        "service-lines"
+      ],
+      "sources": [
+        "rag"
+      ]
+    },
+    {
+      "seq": 5,
+      "node": "generate_answer",
+      "at": "2026-12-06T22:58:09.462821+00:00",
+      "outcome": "answered",
+      "answer": "The minimum support outsourcing contract is 6 months."
+    },
+    {
+      "seq": 6,
+      "node": "self_evaluate",
+      "at": "2026-12-06T22:58:09.463695+00:00"
+    }
+  ],
+  "langsmith": {
+    "tracing_enabled": false,
+    "project": "nexova-support-agent"
+  }
+}

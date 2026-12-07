@@ -48,6 +48,8 @@ _TRACE_UPDATE_KEYS = (
     "answer",
     "error",
     "failed_node",
+    "memory_decision",
+    "memory_proposal",
 )
 
 _FILTER_KEYS = ("status", "origin", "branch", "category")
@@ -219,6 +221,17 @@ def _sanitize_update(update: dict[str, Any]) -> dict[str, Any]:
         )
     if "sources" in update:
         clean["sources"] = list(update.get("sources") or [])
+    if "memory_context" in update:
+        clean["memory_facts"] = [
+            {
+                "fact_id": fact.get("fact_id"),
+                "kind": fact.get("kind"),
+                "business_line": fact.get("business_line"),
+                "text": fact.get("text"),
+            }
+            for fact in (update.get("memory_context") or [])
+            if isinstance(fact, dict)
+        ]
     return clean
 
 
@@ -229,6 +242,9 @@ class TraceResult:
     outcome: str
     answer: str
     trace: dict[str, Any]
+    conversation_id: str | None = None
+    memory_proposal: dict[str, Any] | None = None
+    memory_decision: dict[str, Any] | None = None
 
     def save(self, path: str | Path) -> Path:
         return write_trace_json(self.trace, path)
@@ -238,6 +254,8 @@ def run_graph(
     graph: Any,
     question: str,
     *,
+    conversation_id: str | None = None,
+    user_id: str | None = None,
     thread_id: str | None = None,
     tags: list[str] | None = None,
 ) -> TraceResult:
@@ -250,13 +268,19 @@ def run_graph(
     started_at = _utc_now()
     config = build_run_config(run_id=run_id, thread_id=thread_id, tags=tags)
 
+    initial_state: dict[str, Any] = {"question": question, "run_id": run_id}
+    if conversation_id:
+        initial_state["conversation_id"] = conversation_id
+    if user_id:
+        initial_state["user_id"] = user_id
+
     events: list[dict[str, Any]] = []
     raw_state: dict[str, Any] = {}
     failure: str | None = None
 
     try:
         for chunk in graph.stream(
-            {"question": question},
+            initial_state,
             config=config,
             stream_mode="updates",
         ):
@@ -292,6 +316,7 @@ def run_graph(
         "trace_version": TRACE_SCHEMA_VERSION,
         "run_id": run_id,
         "thread_id": thread_id,
+        "conversation_id": conversation_id,
         "question": question,
         "started_at": started_at,
         "finished_at": _utc_now(),
@@ -312,6 +337,18 @@ def run_graph(
         "inventory_result": _sanitize_inventory_result(
             raw_state.get("inventory_result")
         ),
+        "memory_decision": raw_state.get("memory_decision"),
+        "memory_proposal": raw_state.get("memory_proposal"),
+        "memory_facts": [
+            {
+                "fact_id": fact.get("fact_id"),
+                "kind": fact.get("kind"),
+                "business_line": fact.get("business_line"),
+                "text": fact.get("text"),
+            }
+            for fact in (raw_state.get("memory_context") or [])
+            if isinstance(fact, dict)
+        ],
         "events": events,
         "langsmith": {
             "tracing_enabled": tracing_enabled(),
@@ -325,6 +362,9 @@ def run_graph(
         outcome=outcome,
         answer=answer,
         trace=trace,
+        conversation_id=conversation_id,
+        memory_proposal=raw_state.get("memory_proposal"),
+        memory_decision=raw_state.get("memory_decision"),
     )
 
 

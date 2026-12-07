@@ -1,0 +1,119 @@
+{
+  "trace_version": 2,
+  "run_id": "7cd52958-9d37-4fb3-a837-d4cf01566871",
+  "thread_id": "7cd52958-9d37-4fb3-a837-d4cf01566871",
+  "conversation_id": "cycle-approved",
+  "question": "Actually payroll resolution for retail clients now takes 24 hours, not 48.",
+  "started_at": "2026-12-06T22:58:09.255969+00:00",
+  "finished_at": "2026-12-06T22:58:09.444513+00:00",
+  "outcome": "no_information",
+  "answer": "I don't have enough information in the Nexova knowledge base to answer that. I can only answer questions covered by our company documentation, so please confirm the details with a senior account manager.\n\nWant me to remember that for next time?",
+  "error": null,
+  "failed_node": null,
+  "route": "rag",
+  "source_plan": [
+    "rag"
+  ],
+  "sources": [
+    "rag"
+  ],
+  "incident_query": {
+    "incident_id": null,
+    "filters": {}
+  },
+  "inventory_query": {
+    "product_id": null,
+    "name": null,
+    "sku": null,
+    "category": null,
+    "office": null
+  },
+  "tool_result": null,
+  "inventory_result": null,
+  "memory_decision": null,
+  "memory_proposal": {
+    "proposal_id": "prop_e5743e89a6604143884242bb7beeb628",
+    "kind": "corrected_escalation_procedure",
+    "business_line": "support_outsourcing",
+    "text": "Payroll tickets for retail clients now resolve in 24 hours."
+  },
+  "memory_facts": [],
+  "events": [
+    {
+      "seq": 0,
+      "node": "receive_question",
+      "at": "2026-12-06T22:58:09.438679+00:00",
+      "question": "Actually payroll resolution for retail clients now takes 24 hours, not 48.",
+      "outcome": "received"
+    },
+    {
+      "seq": 1,
+      "node": "resolve_pending",
+      "at": "2026-12-06T22:58:09.439878+00:00"
+    },
+    {
+      "seq": 2,
+      "node": "recall_memory",
+      "at": "2026-12-06T22:58:09.440393+00:00",
+      "memory_facts": []
+    },
+    {
+      "seq": 3,
+      "node": "classify_request",
+      "at": "2026-12-06T22:58:09.441437+00:00",
+      "route": "rag",
+      "source_plan": [
+        "rag"
+      ],
+      "policy_question": "Actually payroll resolution for retail clients now takes 24 hours, not 48.",
+      "incident_question": "Actually payroll resolution for retail clients now takes 24 hours, not 48.",
+      "inventory_question": "Actually payroll resolution for retail clients now takes 24 hours, not 48.",
+      "outcome": "classified",
+      "incident_query": {
+        "incident_id": null,
+        "filters": {}
+      },
+      "inventory_query": {
+        "product_id": null,
+        "name": null,
+        "sku": null,
+        "category": null,
+        "office": null
+      }
+    },
+    {
+      "seq": 4,
+      "node": "retrieve_context",
+      "at": "2026-12-06T22:58:09.442182+00:00",
+      "outcome": "retrieved",
+      "context_count": 0,
+      "source_documents": [],
+      "sources": [
+        "rag"
+      ]
+    },
+    {
+      "seq": 5,
+      "node": "no_information",
+      "at": "2026-12-06T22:58:09.442898+00:00",
+      "outcome": "no_information",
+      "answer": "I don't have enough information in the Nexova knowledge base to answer that. I can only answer questions covered by our company documentation, so please confirm the details with a senior account manager."
+    },
+    {
+      "seq": 6,
+      "node": "self_evaluate",
+      "at": "2026-12-06T22:58:09.444041+00:00",
+      "answer": "I don't have enough information in the Nexova knowledge base to answer that. I can only answer questions covered by our company documentation, so please confirm the details with a senior account manager.\n\nWant me to remember that for next time?",
+      "memory_proposal": {
+        "proposal_id": "prop_e5743e89a6604143884242bb7beeb628",
+        "kind": "corrected_escalation_procedure",
+        "business_line": "support_outsourcing",
+        "text": "Payroll tickets for retail clients now resolve in 24 hours."
+      }
+    }
+  ],
+  "langsmith": {
+    "tracing_enabled": false,
+    "project": "nexova-support-agent"
+  }
+}

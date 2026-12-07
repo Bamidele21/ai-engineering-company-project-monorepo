@@ -16,7 +16,7 @@ from typing import Any, Callable, Iterable, Mapping
 
 from langgraph.graph import END, START, StateGraph
 
-from . import nodes
+from . import memory_nodes, nodes
 from .checkpoints import get_checkpointer
 from .state import AgentState, validate_state_update
 
@@ -24,6 +24,8 @@ GRAPH_NAME = "nexova_support_agent"
 
 NODE_NAMES: tuple[str, ...] = (
     "receive_question",
+    "resolve_pending",
+    "recall_memory",
     "classify_request",
     "retrieve_context",
     "generate_answer",
@@ -37,26 +39,35 @@ NODE_NAMES: tuple[str, ...] = (
     "request_clarification",
     "invalid_input",
     "no_information",
+    "proposal_ack",
+    "self_evaluate",
     "safe_error",
 )
 
 STATIC_EDGES: dict[str, tuple[str, ...]] = {
     START: ("receive_question",),
-    "render_incident": (END,),
-    "tool_fallback": (END,),
-    "render_inventory": (END,),
-    "inventory_fallback": (END,),
-    "compose_answer": (END,),
-    "request_clarification": (END,),
+    "recall_memory": ("classify_request",),
+    "render_incident": ("self_evaluate",),
+    "tool_fallback": ("self_evaluate",),
+    "render_inventory": ("self_evaluate",),
+    "inventory_fallback": ("self_evaluate",),
+    "compose_answer": ("self_evaluate",),
+    "request_clarification": ("self_evaluate",),
+    "no_information": ("self_evaluate",),
+    "proposal_ack": (END,),
     "invalid_input": (END,),
-    "no_information": (END,),
     "safe_error": (END,),
+    "self_evaluate": (END,),
 }
 
 CONDITIONAL_TARGETS: dict[str, dict[str, str]] = {
     "receive_question": {
         "invalid_input": "invalid_input",
-        "classify_request": "classify_request",
+        "resolve_pending": "resolve_pending",
+    },
+    "resolve_pending": {
+        "proposal_ack": "proposal_ack",
+        "recall_memory": "recall_memory",
     },
     "classify_request": {
         "safe_error": "safe_error",
@@ -78,7 +89,7 @@ CONDITIONAL_TARGETS: dict[str, dict[str, str]] = {
         "lookup_incident": "lookup_incident",
         "lookup_inventory": "lookup_inventory",
         "compose_answer": "compose_answer",
-        "end": END,
+        "self_evaluate": "self_evaluate",
     },
     "lookup_incident": {
         "render_incident": "render_incident",
@@ -171,6 +182,8 @@ def build_graph(
 
     node_fns = {
         "receive_question": nodes.receive_question,
+        "resolve_pending": memory_nodes.resolve_pending,
+        "recall_memory": memory_nodes.recall_memory,
         "classify_request": nodes.classify_request,
         "retrieve_context": nodes.retrieve_context,
         "generate_answer": nodes.generate_answer,
@@ -184,6 +197,8 @@ def build_graph(
         "request_clarification": nodes.request_clarification,
         "invalid_input": nodes.invalid_input,
         "no_information": nodes.no_information,
+        "proposal_ack": memory_nodes.proposal_ack,
+        "self_evaluate": memory_nodes.self_evaluate,
         "safe_error": nodes.safe_error,
     }
     for name, fn in node_fns.items():
@@ -195,6 +210,12 @@ def build_graph(
         nodes.route_after_receive,
         CONDITIONAL_TARGETS["receive_question"],
     )
+    builder.add_conditional_edges(
+        "resolve_pending",
+        memory_nodes.route_after_resolve,
+        CONDITIONAL_TARGETS["resolve_pending"],
+    )
+    builder.add_edge("recall_memory", "classify_request")
     builder.add_conditional_edges(
         "classify_request",
         nodes.route_after_classify,
@@ -220,15 +241,17 @@ def build_graph(
         nodes.route_after_inventory,
         CONDITIONAL_TARGETS["lookup_inventory"],
     )
-    builder.add_edge("render_incident", END)
-    builder.add_edge("tool_fallback", END)
-    builder.add_edge("render_inventory", END)
-    builder.add_edge("inventory_fallback", END)
-    builder.add_edge("compose_answer", END)
-    builder.add_edge("request_clarification", END)
+    builder.add_edge("render_incident", "self_evaluate")
+    builder.add_edge("tool_fallback", "self_evaluate")
+    builder.add_edge("render_inventory", "self_evaluate")
+    builder.add_edge("inventory_fallback", "self_evaluate")
+    builder.add_edge("compose_answer", "self_evaluate")
+    builder.add_edge("request_clarification", "self_evaluate")
+    builder.add_edge("no_information", "self_evaluate")
+    builder.add_edge("proposal_ack", END)
     builder.add_edge("invalid_input", END)
-    builder.add_edge("no_information", END)
     builder.add_edge("safe_error", END)
+    builder.add_edge("self_evaluate", END)
 
     return builder.compile(
         checkpointer=checkpointer,

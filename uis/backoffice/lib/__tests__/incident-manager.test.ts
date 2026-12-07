@@ -1,10 +1,12 @@
 import { describe, expect, it, jest } from "@jest/globals";
 import {
+  INCIDENTS_PAGE_SIZE,
   IncidentRequestError,
   createIncident,
   fetchIncidentSummary,
   listIncidents,
   nextStatuses,
+  paginate,
   parseIncidentApiError,
   updateIncidentStatus,
   validateIncidentForm,
@@ -273,6 +275,50 @@ describe("nextStatuses", () => {
     expect(nextStatuses("in_progress")).toEqual(["resolved", "discarded"]);
     expect(nextStatuses("resolved")).toEqual([]);
     expect(nextStatuses("discarded")).toEqual([]);
+  });
+});
+
+describe("paginate", () => {
+  const make = (count: number) =>
+    Array.from({ length: count }, (_, index) => index + 1);
+
+  it("slices 30 per page and reports the page count", () => {
+    const result = paginate(make(96), 1);
+
+    expect(result.items).toHaveLength(INCIDENTS_PAGE_SIZE);
+    expect(result.items[0]).toBe(1);
+    expect(result.items[result.items.length - 1]).toBe(30);
+    expect(result.total).toBe(96);
+    expect(result.totalPages).toBe(4);
+  });
+
+  it("returns the partial last page", () => {
+    const result = paginate(make(96), 4);
+
+    expect(result.items).toHaveLength(6);
+    expect(result.items[0]).toBe(91);
+    expect(result.page).toBe(4);
+  });
+
+  it("handles an exact multiple and an empty list", () => {
+    const exact = paginate(make(30), 1);
+    expect(exact.totalPages).toBe(1);
+    expect(exact.items).toHaveLength(30);
+
+    expect(paginate([], 1)).toEqual({
+      items: [],
+      page: 1,
+      pageSize: INCIDENTS_PAGE_SIZE,
+      total: 0,
+      totalPages: 1,
+    });
+  });
+
+  it("clamps out-of-range and invalid pages", () => {
+    expect(paginate(make(96), 99).page).toBe(4);
+    expect(paginate(make(96), 0).page).toBe(1);
+    expect(paginate(make(96), -5).page).toBe(1);
+    expect(paginate(make(96), Number.NaN).page).toBe(1);
   });
 });
 
