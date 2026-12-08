@@ -53,6 +53,7 @@ celery_app.conf.update(
 )
 
 # Imported last so the worker registers every task when it loads the app.
-# The task module imports this module back, which is safe because the app is
-# fully configured by the time this import runs.
+# The task modules import this module back, which is safe because the app is
+# fully configured by the time these imports run.
 from services.task_queue import tasks  # noqa: E402,F401  (isort:skip)
+from services.task_queue import rfp_tasks  # noqa: E402,F401  (isort:skip)

@@ -1,5 +1,67 @@
 # Progress
 
+# RFP intake & routing — Milestone 9 Part 1 (2026-12-07)
+
+Scope changed:
+1. `backrooms/services/rfp/` (new) — `models.py`, `storage.py`, `db.py`, `service.py`, `schemas.py`, `dispatch.py`, `router.py`, `runner.py`, `status.py`.
+2. `data/pipelines/rfp_intake/` (new) — dedicated `nexova_rfp_intake` LangGraph: classifier, metadata extractor, orchestrator, department workers, synthesizer, MarkItDown PDF conversion, readability metrics, handoff contract, README.
+3. `backrooms/services/task_queue/rfp_tasks.py` (new) + `celery_app.py` — `nexova.process_rfp_intake` task with 900 s/840 s limits and worker-start schema bootstrap.
+4. `backrooms/services/Inventory-API/main.py`, `database.py` — included `/rfp` router and RFP table creation.
+5. `uis/backoffice/app/rfp/page.tsx` (new), `components/rfp/*` (new), `lib/rfp.ts` (new), `lib/__tests__/rfp.test.ts` (new), `BackofficeShell.tsx`, `app/globals.css` — upload UI, ticket queue, live polling, Salesforce-facing summary and department owner cards.
+6. `scripts/reprocess_rfp.py` (new) — requeue or inline-run failed/discarded/stale tickets (false-negative recovery).
+7. Tests: `tests/pipelines/test_rfp_{classifier,worker,orchestrator,extract,readability}.py`, `backrooms/services/rfp/tests/*`, `Inventory-API/tests/test_rfp_api.py`, `task_queue/tests/test_rfp_tasks.py`.
+8. `docs/rfp-intake/design.md`, `data/pipelines/README.md`, `.env.example`, `.gitignore`, root `pyproject.toml` test glob, backend `pyproject.toml` test paths/coverage, `Dockerfile`, `docker-compose.yml`.
+
+What changed:
+1. `POST /rfp/tickets` validates the PDF (extension, size, magic bytes), stores it under `data/raw/rfp/<ticket_id>/original.pdf`, creates an `analyzing` ticket, enqueues Celery with `task_id=ticket_id`, and returns `202`; staging/enqueue failures mark the ticket `failed` and return `503`.
+2. The Celery runner converts the PDF to Markdown (MarkItDown) and persists `markdown_path` before invoking the dedicated graph. The graph classifies the document, extracts metadata/readability, orchestrates only the requested departments, fans out via LangGraph `Send` with metadata + department-only extracts, and synthesizes a Sales-facing summary.
+3. Classifier rejects non-RFPs as `discarded` with an auditable reason; malformed LLM output yields `failed`, never an automatic discard. `scripts/reprocess_rfp.py` recovers false negatives.
+4. Workers cannot invent volumes: every emitted number must appear in the metadata/extracts, otherwise one correction retry runs and then `failed`; missing figures become `open_questions`.
+5. `intake_complete` persists `rfp_metadata`, `rfp_department_sections`, and a versioned `rfp_intake.handoff.v1` payload containing `ticket_id`, metadata, department owners/key aspects, and synthesis for Part 2.
+6. Part 1 writes only `analyzing`, `discarded`, `intake_complete`, plus the documented operational `failed` escalation status. `waiting_for_approval` is never written.
+7. Polling reads PostgreSQL only; Celery's expiring result backend is never used. `GET /rfp/tickets/{id}` exposes `is_stale` for analyzing tickets older than `RFP_STALE_AFTER_MINUTES`.
+8. Docker Compose now mounts `./data` writable for `inventory-api` and adds it to `celery-worker`; the Dockerfile bakes NLTK Punkt data for readability. Dependencies were added with `uv add "markitdown[pdf]" py-readability-metrics` and `requirements.txt` was regenerated.
+
+UI skills applied (AGENTS.md §6): `frontend-design`, `reusable-ui-components`, `accessibility` (native controls, labels, focus-visible, aria-live/alert, 24px targets), `vercel-react-best-practices` (no new data library, derived state, stable callbacks). Relevant Next 16 client-component/data-fetching docs were read before implementation.
+
+Validation performed:
+1. Full backend suite from `backrooms/services`: `uv run pytest -q` → 644 passed.
+2. RFP backend/API/task suites: `uv run pytest rfp/tests task_queue/tests/test_rfp_tasks.py Inventory-API/tests/test_rfp_api.py -q` → 41 passed.
+3. Root-env agent suites: `uv run pytest tests/pipelines/test_rfp_*.py -q` → 29 passed.
+4. Frontend: `npx jest --runInBand uis/backoffice/lib/__tests__/rfp.test.ts` → 9 passed; full Jest → 170 passed across 20 suites.
+5. `npx tsc --noEmit -p uis/backoffice/tsconfig.json` clean; `npm run lint` in `uis/backoffice` clean; `npm run build` generated `/rfp`.
+6. `docker compose config -q` passed; `scripts/reprocess_rfp.py --help` imports and renders.
+7. Real-LLM smoke run against the three briefing PDFs:
+   - `nexova-request-1.pdf` → `intake_complete`, `spain`/`EUR`, departments `seleccion` + `capacitacion`, volumes 5 roles / 40 participants, owners Javier Almeida / Elena Vargas.
+   - `nexova-request-2.pdf` → `intake_complete`, `miami`/`USD`, department `soporte`, 12 agents / 24/7, owner Roberto Díaz.
+   - `nexova-request-3.pdf` → `discarded` as a HireStream ATS vendor pitch.
+   The first real run exposed reasoning-token truncation under the original worker token budget; per-agent budgets were raised and the JSON client now expands its retry budget when a response is truncated.
+
+Remaining risks / notes:
+1. The official sample PDFs are currently untracked at the repository root, not under `rfp-requests/nexova/`; the user supplies them and manual UI E2E still needs the running stack (`docker compose up -d --build inventory-api celery-worker ui`).
+2. `data/raw/**` is a protected path; runtime uploads to `data/raw/rfp/` are the milestone-mandated exception explicitly approved with this plan. The folder is gitignored and no seed files were touched. `.env` files were not modified.
+3. LLM output remains probabilistic; strict schemas, one repair retry, numeric traceability, and `failed` escalation keep the ticket truthful, but a model outage can still require `scripts/reprocess_rfp.py`.
+4. Long pipelines rely on the per-task 900 s/840 s Celery limits; a hard SIGKILL leaves the ticket visibly stale until an operator requeues it.
+5. UI work must keep reading the relevant `.agents/skills/*/SKILL.md` before future edits under `uis/**`.
+6. No protected path was modified beyond the approved runtime uploads; no commit was performed (left to the developer).
+
+# AGENTS.md — mandatory UI skill discovery (2026-12-07)
+
+Scope changed:
+1. `AGENTS.md` — new section 6 requiring `.agents/skills/` discovery before work under `uis/**`, with a task-to-skill mapping and recording rules.
+
+What changed:
+1. UI work must read the relevant `SKILL.md` before editing, apply its acceptance criteria, record which skills were applied (or why none applied) in this file, and treat skill guidance as non-authorization for protected paths.
+2. Mapping covers `frontend-design`, `reusable-ui-components`, `accessibility`, `vercel-react-best-practices`, `core-web-vitals`, `performance`, `seo-audit`, `agent-chat-ui`, and `nexova-milestone-audit`.
+
+Validation performed:
+1. Documentation-only exemption under `.agents/rules/test-coverage.md` exception #1: no functional behaviour changed, so application tests were not run.
+2. Confirmed every skill name in the mapping matches a current folder under `.agents/skills/`.
+
+Remaining risks / notes:
+1. Section 6 must be reviewed when skills are added, renamed, or removed.
+2. No protected path modified; no commit performed.
+
 # Agent guardrails and harness — Milestone 8 Part 2 (2026-12-07)
 
 Scope changed:

@@ -11,6 +11,25 @@ Each subfolder or file under `data/pipelines/` should represent **one pipeline o
 
 ---
 
+## Nexova RFP intake pipeline (`rfp_intake/`)
+
+Milestone 9 Part 1's dedicated LangGraph workflow: classify an uploaded client
+PDF as a valid Nexova RFP, extract metadata and readability, route the analysis
+to only the departments the requested services need, and persist a Sales-facing
+summary plus a Part 2 handoff payload.
+
+- Runs asynchronously through the Celery worker (`nexova.process_rfp_intake`);
+  the HTTP routes live in `backrooms/services/rfp/`.
+- Backend ownership (PostgreSQL statuses and persistence) is in
+  `backrooms/services/rfp/runner.py`.
+- Layout, graph, status vocabulary, and the `rfp_intake.handoff.v1` contract are
+  documented in [rfp_intake/README.md](./rfp_intake/README.md).
+- Design decisions (async crash truthfulness, classification false-negative
+  recovery, prompt-injection handling, volume discipline) are in
+  [docs/rfp-intake/design.md](../../docs/rfp-intake/design.md).
+
+---
+
 ## Nexova weekly office and programme performance pipeline
 
 This pipeline reads the four allowlisted inventory events from `public.telemetry_events`, computes the four briefing KPIs, and upserts them into `reporting.weekly_office_program_performance`. It never writes to `telemetry_events`.

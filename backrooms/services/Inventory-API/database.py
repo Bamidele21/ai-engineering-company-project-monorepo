@@ -198,3 +198,7 @@ def init_inventory_schema() -> None:
 	from services.incidents.storage import ensure_incidents_schema
 
 	ensure_incidents_schema(engine)
+
+	from services.rfp.storage import ensure_rfp_schema
+
+	ensure_rfp_schema(engine)

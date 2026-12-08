@@ -18,5 +18,8 @@ artifacts/
 # Staged uploads for the async task queue (Celery worker staging area)
 backrooms/services/APIs/uploads/
 
+# RFP intake runtime uploads (PDF -> Markdown artifacts)
+data/raw/rfp/
+
 # Support-agent runtime state (SQLite checkpoints, local traces)
 backrooms/services/.runtime/

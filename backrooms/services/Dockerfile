@@ -12,6 +12,8 @@ WORKDIR /app/backrooms/services
 # Install the locked dependency set exported to requirements.txt.
 COPY backrooms/services/requirements.txt ./requirements.txt
 RUN uv pip install --system --no-cache -r requirements.txt
+# py-readability-metrics tokenizes with NLTK; bake the Punkt data into the image.
+RUN python -m nltk.downloader punkt punkt_tab
 
 # Application source. Overlaid by bind mounts at runtime for hot reload.
 COPY backrooms/services .
