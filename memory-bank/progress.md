@@ -1,5 +1,41 @@
 # Progress
 
+# Real-time RFP notifications (RTS-1, required event only) (2026-12-08)
+
+Scope changed:
+1. `backrooms/services/realtime/` (new) — `events.py` (Redis Stream publish/read, payload builder, id helpers, replay-gap reasons), `router.py` (`GET /events`, JWT, Last-Event-ID replay), `tests/test_events.py`.
+2. `backrooms/services/Inventory-API/main.py` — mounts the realtime router. `backrooms/services/pyproject.toml` — `realtime/tests` testpath + coverage source. New `Inventory-API/tests/test_realtime_api.py` covers headers/auth/event/replay/gaps/keep-alive.
+3. `data/pipelines/rfp_intake/graph.py`, `flow.py` — optional `on_valid_rfp` callback fires once in `orchestrate`, after classification/metadata, before department workers; callback exceptions are logged and swallowed.
+4. `backrooms/services/rfp/runner.py` — publishes `rfp_ticket_created` from the Celery worker with the seven briefing fields; `rfp/tests/test_rfp_graph.py` and `test_runner.py` cover timing, discard, and failure isolation.
+5. `uis/backoffice/lib/realtime.ts` (new) — fetch + `ReadableStream` SSE parser, progressive backoff, Last-Event-ID cursor, dedupe/merge helpers. `hooks/useRealtimeEvents.ts` (new) owns the connection. `lib/auth/client.ts` passes `AbortError` through without network-failure telemetry.
+6. `uis/backoffice/app/rfp/page.tsx`, `components/rfp/RfpTicketList.tsx`, `components/rfp/RfpRealtimeNotice.tsx` (new), `app/globals.css`, `lib/rfp.ts` — live ticket row + accessible notice, connection status, replay-gap list refresh, merge instead of full refetch per event. `lib/__tests__/realtime.test.ts` (new) and `auth-client.test.ts` cover parsing/backoff/dedupe/abort.
+7. Docs/config — `docs/realtime-sse/design.md` (architecture, wire contract, recovery, fan-out/50-viewer and SSE-vs-WebSocket answers, manual curl verification); `.env.example` realtime settings.
+
+What changed:
+1. A valid RFP emits `rfp_ticket_created` while its ticket is still `analyzing`, after the classifier accepts it and metadata/`departments_needed` are available, before any department work. Invalid documents never notify.
+2. The event bus is a Redis Stream (`nexova:realtime:events`, ~1000 retained) shared by the Celery worker (sync XADD) and the API (async XREAD), so multi-process deployments and N viewers stay consistent.
+3. `GET /events` authenticates with the existing JWT, uses FastAPI 0.141's built-in SSE response (text/event-stream, no-cache, X-Accel-Buffering, 15 s `: ping`), and replays after `Last-Event-ID`. Trimmed/empty/invalid/ahead cursors emit a `replay_gap` control event so the client refetches the list; the gap frame has no id.
+4. The frontend sends Authorization + Last-Event-ID via fetch (not EventSource), reconnects with exponential backoff + jitter, stops on 401/abort, buffers events during the initial list load, and dedupes by `ticket_id`. A server row that already advanced past `analyzing` is never downgraded.
+5. Notifications are visually distinct (orange notice strip + highlighted row + "New — needs processing") and no full list refetch happens per event; the existing selected-ticket poller is unchanged.
+6. Optional support-escalation event was explicitly dropped by the user; no Incident/Celery-beat work was added.
+
+UI skills applied (AGENTS.md §6): `frontend-design` (notice strip reuses the RFP palette and hierarchy), `reusable-ui-components` (`RfpRealtimeNotice` is a focused presentational component; merge/parse logic stays in `lib`), `accessibility` (`role="status"`/`aria-live="polite"`, native buttons, visible focus, no motion), `vercel-react-best-practices` (stable refs for callbacks, functional state updates, no new data library). Next 16 server/client-components and data-fetching docs were read before the UI edits.
+
+Validation performed:
+1. Backend targeted: `realtime/tests`, `Inventory-API/tests/test_realtime_api.py`, `rfp/tests/test_rfp_graph.py`, `rfp/tests/test_runner.py` → 34 passed.
+2. Full backend suite from `backrooms/services`: `./.venv/Scripts/python.exe -m pytest -q` → 754 passed.
+3. Root pipeline suite: `uv run pytest -q` → 169 passed.
+4. Frontend: `npx jest --runInBand` → 206 passed across 22 suites; `npx tsc --noEmit -p uis/backoffice/tsconfig.json` clean; `npm run lint` clean; `npm run build` compiled and generated `/rfp`.
+5. Tests assert the exact seven-field `rfp_ticket_created` payload, 401 without a JWT, `text/event-stream` + `no-cache` + `X-Accel-Buffering`, Last-Event-ID replay, every `replay_gap` reason, keep-alive `: ping`, parser chunk boundaries/CRLF/comments, backoff sequence, abort, and no duplicate rows.
+6. No protected path was modified (`.env`, `data/raw` source, `infra`, `mcps`, `internal`, `CONTEXT.md` untouched). No git commit was performed (left to the developer).
+
+Remaining risks / notes:
+1. Redis is required for delivery. If publishing fails, intake still succeeds and the ticket is visible on the next list load; the notification itself is not recovered (at-most-once publish).
+2. The stream keeps ~1000 events; older notifications are recovered via the client list refetch after `replay_gap`, not by replay.
+3. Reprocessing a failed ticket may re-emit; the UI dedupes by `ticket_id`.
+4. FastAPI's built-in SSE behavior is version-specific; `requirements.txt` pins `fastapi==0.141.1` (no new dependency was added).
+5. Live Docker/browser verification (upload, curl reconnect, DevTools offline/online) is documented in `docs/realtime-sse/design.md` and remains a manual step for the PR evidence.
+
 # RFP approval & completion — Milestone 9 Part 3 (2026-12-08)
 
 Scope changed:

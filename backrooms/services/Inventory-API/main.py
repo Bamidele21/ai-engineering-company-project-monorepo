@@ -34,6 +34,7 @@ from routers.inventory import router as inventory_router
 from schemas import HealthResponse
 from services.incidents.router import router as incidents_router
 from services.knowledge.router import router as knowledge_router
+from services.realtime.router import router as realtime_router
 from services.reporting.router import router as reporting_router
 from services.rfp.router import router as rfp_router
 from services.support_agent.checkpoints import close_checkpointer
@@ -92,6 +93,7 @@ app.include_router(reporting_router)
 app.include_router(knowledge_router)
 app.include_router(incidents_router)
 app.include_router(rfp_router)
+app.include_router(realtime_router)
 app.include_router(agent_router)
 
 

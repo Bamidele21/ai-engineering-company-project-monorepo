@@ -64,7 +64,12 @@ export async function authorizedFetch(
       headers: buildHeaders(init, requestId),
       cache: "no-store",
     });
-  } catch {
+  } catch (error) {
+    // An abort is an intentional cancellation (SSE unmount/navigation), not a
+    // network failure — pass it through without telemetry or a generic message.
+    if ((error as { name?: string } | null)?.name === "AbortError") {
+      throw error;
+    }
     const target = normalizeNetworkTarget(url);
     const currentPath = pagePath(
       typeof window === "undefined" ? "/" : window.location.pathname

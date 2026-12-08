@@ -57,7 +57,7 @@ dev = [
 ]
 
 [tool.pytest.ini_options]
-testpaths = ["Supply_directory_API/tests", "Inventory-API/tests", "APIs/tests", "telemetry/tests", "job_runner/tests", "task_queue/tests", "incidents/tests", "support_agent/tests", "rfp/tests"]
+testpaths = ["Supply_directory_API/tests", "Inventory-API/tests", "APIs/tests", "telemetry/tests", "job_runner/tests", "task_queue/tests", "incidents/tests", "support_agent/tests", "rfp/tests", "realtime/tests"]
 
 [tool.coverage.run]
 source = [
@@ -73,4 +73,5 @@ source = [
     "services.incidents",
     "services.support_agent",
     "services.rfp",
+    "services.realtime",
 ]

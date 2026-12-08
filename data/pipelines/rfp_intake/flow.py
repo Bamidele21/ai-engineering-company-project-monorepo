@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Callable
 
 from data.pipelines.rfp_intake.departments import DEPARTMENT_IDS
 from data.pipelines.rfp_intake.graph import build_graph
@@ -36,8 +36,14 @@ def run_pipeline(
     ticket_id: str = "",
     rfp_id: str = "",
     readability: dict[str, Any] | None = None,
+    on_valid_rfp: Callable[[dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
-    """Run classify -> extract -> orchestrate -> workers -> synthesize."""
+    """Run classify -> extract -> orchestrate -> workers -> synthesize.
+
+    ``on_valid_rfp`` is an optional realtime hook fired once after the
+    classifier accepts the document and metadata/routing are available, before
+    the department workers start. Callback failures never fail the pipeline.
+    """
 
     text = normalize_markdown(markdown)
     if not text:
@@ -51,7 +57,7 @@ def run_pipeline(
         "markdown": text,
         "readability": metrics,
     }
-    final = build_graph(resolved_llm).invoke(initial)
+    final = build_graph(resolved_llm, on_valid_rfp=on_valid_rfp).invoke(initial)
 
     classification = final.get("classification")
     if not isinstance(classification, dict) or "is_rfp" not in classification:

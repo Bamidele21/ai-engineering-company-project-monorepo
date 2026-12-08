@@ -10,6 +10,10 @@ import { authorizedFetch } from "./auth/client";
 export const RFP_API_URL =
   process.env.NEXT_PUBLIC_INVENTORY_API_URL ?? "http://localhost:8001";
 
+export function rfpEventsUrl(): string {
+  return `${RFP_API_URL}/events`;
+}
+
 export const RFP_POLL_INTERVAL_MS = 2_000;
 export const RFP_POLL_TIMEOUT_MS = 30 * 60 * 1000;
 
@@ -258,6 +262,8 @@ export interface RfpTicketSummary {
   is_stale: boolean;
   response_state: RfpResponseState;
   approval_state: RfpApprovalState;
+  /** True while this row came from a realtime event and may be provisional. */
+  realtime?: boolean;
 }
 
 export interface RfpTicketDetail extends RfpTicketSummary {

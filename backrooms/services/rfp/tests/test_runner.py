@@ -183,3 +183,64 @@ def test_runner_skips_terminal_tickets_on_redelivery(rfp_engine, tmp_path, monke
     result = runner.run_intake(str(ticket_id))
     assert result["skipped"] is True
     assert result["status"] == INTAKE_COMPLETE
+
+
+def test_runner_publishes_rfp_created_after_valid_classification(
+    rfp_engine, tmp_path, monkeypatch
+):
+    monkeypatch.setenv("RFP_RAW_DIR", str(tmp_path))
+    monkeypatch.setattr(
+        runner, "convert_pdf_to_markdown", lambda path: "# RFP\n\nVantex roles."
+    )
+    published: list[dict] = []
+    monkeypatch.setattr(
+        runner,
+        "publish_rfp_ticket_created",
+        lambda **kwargs: published.append(kwargs) or "1-0",
+    )
+
+    def fake_pipeline(markdown, **kwargs):
+        kwargs["on_valid_rfp"](
+            {
+                "classification": CANNED_RESULT["classification"],
+                "metadata": CANNED_RESULT["metadata"],
+                "routing_plan": CANNED_RESULT["routing_plan"],
+            }
+        )
+        return CANNED_RESULT
+
+    monkeypatch.setattr(runner, "run_pipeline", fake_pipeline)
+    ticket_id = _seed_ticket(rfp_engine, tmp_path)
+
+    result = runner.run_intake(str(ticket_id))
+
+    assert result["status"] == "intake_complete"
+    assert len(published) == 1
+    payload = published[0]
+    assert payload["ticket_id"] == str(ticket_id)
+    assert payload["rfp_id"] == f"NXV-RFP-{ticket_id.hex[:8].upper()}"
+    assert payload["client_name"] == "Vantex Retail Group"
+    assert payload["client_hq"] == "spain"
+    assert payload["services_requested"] == ["executive search"]
+    assert payload["status"] == "analyzing"
+    assert payload["created_at"] is not None
+
+
+def test_runner_does_not_publish_for_a_discarded_document(
+    rfp_engine, tmp_path, monkeypatch
+):
+    monkeypatch.setenv("RFP_RAW_DIR", str(tmp_path))
+    monkeypatch.setattr(runner, "convert_pdf_to_markdown", lambda path: "Vendor pitch")
+    published: list[dict] = []
+    monkeypatch.setattr(
+        runner,
+        "publish_rfp_ticket_created",
+        lambda **kwargs: published.append(kwargs) or "1-0",
+    )
+    monkeypatch.setattr(runner, "run_pipeline", lambda markdown, **kwargs: DISCARD_RESULT)
+    ticket_id = _seed_ticket(rfp_engine, tmp_path)
+
+    result = runner.run_intake(str(ticket_id))
+
+    assert result["status"] == "discarded"
+    assert published == []

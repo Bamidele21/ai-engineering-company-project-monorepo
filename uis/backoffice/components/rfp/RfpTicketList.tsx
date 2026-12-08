@@ -11,6 +11,8 @@ interface RfpTicketListProps {
   selectedId: string | null;
   isLoading: boolean;
   error: string;
+  liveTicketIds?: ReadonlySet<string>;
+  realtimeLabel?: string;
   onSelect: (ticketId: string) => void;
   onRefresh: () => void;
 }
@@ -41,6 +43,8 @@ export function RfpTicketList({
   selectedId,
   isLoading,
   error,
+  liveTicketIds,
+  realtimeLabel,
   onSelect,
   onRefresh,
 }: RfpTicketListProps) {
@@ -52,9 +56,16 @@ export function RfpTicketList({
           <h2 id="rfp-list-title">Intake queue</h2>
           <span>Select a ticket to see the Sales-ready summary and department contacts.</span>
         </div>
-        <button type="button" className="rfp-refresh" onClick={onRefresh}>
-          Refresh
-        </button>
+        <div className="rfp-list-tools">
+          {realtimeLabel ? (
+            <small className="rfp-live-status" aria-live="polite">
+              {realtimeLabel}
+            </small>
+          ) : null}
+          <button type="button" className="rfp-refresh" onClick={onRefresh}>
+            Refresh
+          </button>
+        </div>
       </header>
 
       {error ? (
@@ -96,11 +107,20 @@ export function RfpTicketList({
             <tbody>
               {tickets.map((ticket) => {
                 const selected = ticket.ticket_id === selectedId;
+                const live = liveTicketIds?.has(ticket.ticket_id) ?? false;
+                const rowClass = [
+                  selected ? "rfp-row-selected" : "",
+                  live ? "rfp-row-live" : "",
+                ]
+                  .filter(Boolean)
+                  .join(" ");
                 return (
-                  <tr key={ticket.ticket_id} className={selected ? "rfp-row-selected" : undefined}>
+                  <tr key={ticket.ticket_id} className={rowClass || undefined}>
                     <td>
                       <strong>{ticket.rfp_id}</strong>
-                      <small>{ticket.source_filename}</small>
+                      {ticket.source_filename ? (
+                        <small>{ticket.source_filename}</small>
+                      ) : null}
                     </td>
                     <td>
                       {ticket.client_name ?? "—"}
@@ -124,6 +144,11 @@ export function RfpTicketList({
                       ) : null}
                       {ticket.is_stale ? (
                         <small className="rfp-stale">Taking longer than expected</small>
+                      ) : null}
+                      {live ? (
+                        <small className="rfp-live-marker">
+                          New — needs processing
+                        </small>
                       ) : null}
                     </td>
                     <td>
