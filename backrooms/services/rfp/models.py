@@ -130,3 +130,32 @@ class RfpDepartmentSection(SQLModel, table=True):
     approved_at: datetime | None = Field(default=None)
     created_at: datetime = Field(default_factory=_utcnow)
     updated_at: datetime = Field(default_factory=_utcnow)
+
+
+class RfpResponseRun(SQLModel, table=True):
+    """One Part 2 generation/evaluation run for a ticket.
+
+    Multiple runs are retained for audit and re-runs. ``state`` (queued,
+    running, succeeded, needs_review, failed) is the authoritative signal for
+    the API's ``response_state``; ticket status alone cannot distinguish a
+    running ``under_evaluation`` from a finished one.
+    """
+
+    __tablename__ = "rfp_response_runs"
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    ticket_id: uuid.UUID = Field(foreign_key="rfp_tickets.id", index=True)
+    state: str = Field(default="queued", index=True)
+    phase: str | None = Field(default=None)
+    celery_task_id: str | None = Field(default=None)
+    runner_attempts: int = Field(default=0)
+    handoff_payload: dict[str, Any] | None = Field(
+        default=None, sa_column=Column(_json_type(), nullable=True)
+    )
+    error_message: str | None = Field(
+        default=None, sa_column=Column(Text, nullable=True)
+    )
+    created_at: datetime = Field(default_factory=_utcnow, index=True)
+    started_at: datetime | None = Field(default=None)
+    finished_at: datetime | None = Field(default=None)
+    updated_at: datetime = Field(default_factory=_utcnow)

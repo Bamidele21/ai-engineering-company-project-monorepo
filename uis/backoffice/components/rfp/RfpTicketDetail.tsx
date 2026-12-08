@@ -1,7 +1,9 @@
 "use client";
 
 import {
+  canStartResponse,
   rfpStatusLabel,
+  type RfpEvaluationResult,
   type RfpMetadata,
   type RfpSection,
   type RfpTicketDetail as RfpTicketDetailData,
@@ -12,6 +14,9 @@ interface RfpTicketDetailProps {
   isLoading: boolean;
   error: string;
   onRefresh: () => void;
+  onGenerate: (ticketId: string) => void;
+  actionPending: boolean;
+  actionError: string;
 }
 
 const DEPARTMENT_LABELS: Record<string, string> = {
@@ -50,6 +55,14 @@ function formatDate(value: string): string {
   });
 }
 
+function provisionalSections(ticket: RfpTicketDetailData): RfpSection[] {
+  return ticket.sections.filter(
+    (section) =>
+      section.evaluation_results?.review_status === "needs_human_review" ||
+      section.evaluation_results?.overall_pass === false
+  );
+}
+
 function statusMessage(ticket: RfpTicketDetailData): {
   tone: "info" | "warning" | "success" | "error";
   title: string;
@@ -65,17 +78,60 @@ function statusMessage(ticket: RfpTicketDetailData): {
   if (ticket.status === "failed") {
     return {
       tone: "error",
-      title: "Intake failed",
+      title: ticket.handoff_payload ? "Response generation failed" : "Intake failed",
       body:
         ticket.error_message ??
-        "The pipeline stopped before finishing. An operator can requeue the ticket.",
+        (ticket.handoff_payload
+          ? "The proposal draft stopped before finishing. The intake analysis is preserved; retry generation when ready."
+          : "The pipeline stopped before finishing. An operator can requeue the ticket."),
+    };
+  }
+  if (ticket.status === "needs_human_review") {
+    const provisional = provisionalSections(ticket);
+    const names = provisional
+      .map((section) => section.department_name)
+      .join(", ");
+    return {
+      tone: "warning",
+      title: "Provisional sections need human review",
+      body: names
+        ? `${names} reached the iteration limit without passing evaluation. The last draft and its evaluation are still available for Part 3.`
+        : "At least one section reached the iteration limit without passing evaluation. The last draft and its evaluation are still available for Part 3.",
+    };
+  }
+  if (ticket.status === "drafting") {
+    return {
+      tone: "info",
+      title: "Drafting proposal sections",
+      body: "The department generators are writing the proposal. This page refreshes automatically.",
+    };
+  }
+  if (ticket.status === "under_evaluation") {
+    if (ticket.response_state === "complete") {
+      return {
+        tone: "success",
+        title: "Proposal draft ready for Part 3",
+        body: "Every active department passed readability, relevance, and compliance evaluation.",
+      };
+    }
+    return {
+      tone: "info",
+      title: "Evaluating proposal sections",
+      body: "Readability, relevance, and compliance evaluators are running in parallel. Failed sections return to their generator with feedback.",
     };
   }
   if (ticket.status === "intake_complete") {
+    if (ticket.response_state === "queued") {
+      return {
+        tone: "info",
+        title: "Response generation queued",
+        body: "The proposal draft will start shortly. This page refreshes automatically.",
+      };
+    }
     return {
       tone: "success",
       title: "Intake complete",
-      body: "Sales can review the summary, department key aspects, and owners below.",
+      body: "Sales can review the summary, department key aspects, and owners below. Generate the first proposal draft when ready.",
     };
   }
   return {
@@ -149,6 +205,194 @@ function MetadataGrid({ metadata }: { metadata: RfpMetadata }) {
   );
 }
 
+function EvaluationBadge({
+  label,
+  pass,
+  detail,
+}: {
+  label: string;
+  pass: boolean;
+  detail?: string;
+}) {
+  return (
+    <span
+      className={`rfp-eval-chip ${pass ? "rfp-eval-pass" : "rfp-eval-fail"}`}
+      role="listitem"
+    >
+      <strong>{label}</strong> {pass ? "pass" : "fail"}
+      {detail ? <small>{detail}</small> : null}
+    </span>
+  );
+}
+
+function EvaluationBlock({ evaluation }: { evaluation: RfpEvaluationResult }) {
+  const missing = evaluation.relevance.missing_aspects ?? [];
+  const violations = evaluation.compliance.violations ?? [];
+  const score =
+    typeof evaluation.readability.score === "number"
+      ? `score ${evaluation.readability.score}`
+      : undefined;
+  return (
+    <div className="rfp-evaluation">
+      <div
+        className="rfp-eval-badges"
+        role="list"
+        aria-label="Section evaluation results"
+      >
+        <EvaluationBadge
+          label="Readability"
+          pass={evaluation.readability.pass}
+          detail={score}
+        />
+        <EvaluationBadge label="Relevance" pass={evaluation.relevance.pass} />
+        <EvaluationBadge label="Compliance" pass={evaluation.compliance.pass} />
+        <span className="rfp-eval-chip rfp-eval-neutral" role="listitem">
+          Iterations: {evaluation.iterations ?? evaluation.attempt ?? "—"}
+        </span>
+      </div>
+
+      {missing.length > 0 ? (
+        <div className="rfp-questions">
+          <h4>Missing aspects</h4>
+          <ul>
+            {missing.map((aspect) => (
+              <li key={aspect}>{aspect}</li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+
+      {violations.length > 0 ? (
+        <div className="rfp-questions">
+          <h4>Compliance violations</h4>
+          <ul>
+            {violations.map((violation) => (
+              <li key={`${violation.rule_id}-${violation.message}`}>
+                <strong>{violation.rule_id}</strong> — {violation.message}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+
+      {!evaluation.overall_pass && evaluation.feedback_for_generator ? (
+        <details className="rfp-extracts">
+          <summary>Feedback sent to the generator</summary>
+          <p className="rfp-feedback">{evaluation.feedback_for_generator}</p>
+        </details>
+      ) : null}
+    </div>
+  );
+}
+
+function ProposalDraft({ section }: { section: RfpSection }) {
+  if (!section.draft_content) {
+    return null;
+  }
+  const evaluation = section.evaluation_results;
+  const passed = evaluation?.overall_pass === true;
+  return (
+    <div className="rfp-proposal">
+      <div className="rfp-proposal-header">
+        <h4>Proposal draft</h4>
+        {evaluation ? (
+          <span
+            className={`rfp-review-badge ${
+              passed ? "rfp-review-pass" : "rfp-review-fail"
+            }`}
+          >
+            {passed ? "Passed evaluation" : "Provisional — needs review"}
+          </span>
+        ) : null}
+      </div>
+      <div className="rfp-draft">{section.draft_content}</div>
+      {evaluation ? <EvaluationBlock evaluation={evaluation} /> : null}
+    </div>
+  );
+}
+
+function ResponseActions({
+  ticket,
+  onGenerate,
+  actionPending,
+}: {
+  ticket: RfpTicketDetailData;
+  onGenerate: (ticketId: string) => void;
+  actionPending: boolean;
+}) {
+  const responseState = ticket.response_state;
+  const running = responseState === "queued" || responseState === "running";
+  const complete = responseState === "complete";
+  const canStart = canStartResponse(ticket);
+  const noActiveDepartments = ticket.departments_needed.length === 0;
+
+  if (!ticket.handoff_payload) {
+    return null;
+  }
+
+  if (noActiveDepartments && !running && !complete) {
+    return (
+      <section
+        className="rfp-response-actions"
+        aria-labelledby="rfp-response-actions-title"
+      >
+        <div>
+          <h3 id="rfp-response-actions-title">Proposal draft</h3>
+          <p>
+            No supported departments were identified for this RFP. Escalate to
+            Marcos Ibáñez instead of generating a proposal.
+          </p>
+        </div>
+      </section>
+    );
+  }
+
+  if (!running && !complete && !canStart) {
+    return null;
+  }
+
+  const buttonLabel =
+    responseState === "not_started"
+      ? "Generate response draft"
+      : responseState === "needs_human_review"
+        ? "Regenerate response"
+        : "Retry response generation";
+
+  return (
+    <section
+      className="rfp-response-actions"
+      aria-labelledby="rfp-response-actions-title"
+    >
+      <div>
+        <h3 id="rfp-response-actions-title">Proposal draft</h3>
+        <p>
+          {running
+            ? "The generators and evaluators are working. This page refreshes automatically."
+            : complete
+              ? "The draft is ready for Part 3 approval."
+              : "Start the per-department draft, evaluation, and retry loop."}
+        </p>
+      </div>
+      {running ? (
+        <button type="button" className="rfp-generate" disabled aria-busy="true">
+          Generating…
+        </button>
+      ) : complete ? (
+        <span className="rfp-complete-note">Ready for Part 3</span>
+      ) : (
+        <button
+          type="button"
+          className="rfp-generate"
+          onClick={() => onGenerate(ticket.ticket_id)}
+          disabled={actionPending}
+        >
+          {actionPending ? "Starting…" : buttonLabel}
+        </button>
+      )}
+    </section>
+  );
+}
+
 function DepartmentSection({ section }: { section: RfpSection }) {
   const keyAspects = section.key_aspects ?? {};
   const volumeEntries = Object.entries(keyAspects.volume_figures ?? {});
@@ -218,6 +462,8 @@ function DepartmentSection({ section }: { section: RfpSection }) {
           </ul>
         </details>
       ) : null}
+
+      <ProposalDraft section={section} />
     </article>
   );
 }
@@ -227,6 +473,9 @@ export function RfpTicketDetail({
   isLoading,
   error,
   onRefresh,
+  onGenerate,
+  actionPending,
+  actionError,
 }: RfpTicketDetailProps) {
   if (error) {
     return (
@@ -291,6 +540,18 @@ export function RfpTicketDetail({
         <strong>{status.title}</strong>
         <p>{status.body}</p>
       </div>
+
+      {actionError ? (
+        <div className="rfp-action-error" role="alert">
+          {actionError}
+        </div>
+      ) : null}
+
+      <ResponseActions
+        ticket={ticket}
+        onGenerate={onGenerate}
+        actionPending={actionPending}
+      />
 
       {ticket.is_stale && ticket.status !== "analyzing" ? (
         <p className="rfp-stale">This ticket has not been updated recently.</p>

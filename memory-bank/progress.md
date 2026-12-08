@@ -1,5 +1,49 @@
 # Progress
 
+# RFP response generation & evaluation — Milestone 9 Part 2 (2026-12-08)
+
+Scope changed:
+1. `data/pipelines/rfp_response/` (new) — `settings.py`, `models.py`, `progress.py`, `prompts.py`, `compliance.py`, `evaluators.py`, `generators.py`, `knowledge.py`, `state.py`, `graph.py`, `flow.py`, `README.md`.
+2. `backrooms/services/rfp/` — `status.py` (Part 2 statuses/run states/transitions), `models.py` (`rfp_response_runs`), `storage.py` (run CRUD, per-section updates/reset, atomic final persistence, schema), `service.py` (handoff builder, start/finalize/fail run, `response_state`, reprocess hardening), `progress.py` (new DB progress sink), `runner.py` (`run_response` + auto-start), `dispatch.py` (`enqueue_response`), `schemas.py`/`router.py` (trigger endpoint, response fields, response_state, Part 2 staleness).
+3. `backrooms/services/task_queue/rfp_tasks.py` — `nexova.generate_rfp_response` (1800 s/1740 s).
+4. `uis/backoffice/lib/rfp.ts`, `app/rfp/page.tsx`, `components/rfp/RfpTicketDetail.tsx`, `RfpTicketList.tsx`, `app/globals.css`, `lib/__tests__/rfp.test.ts` — generate/retry action, draft + evaluation rendering, provisional badges, response-state-aware polling.
+5. Tests: `tests/pipelines/test_rfp_response_{generators,evaluators,compliance}.py`; `rfp/tests/test_rfp_response_{graph,service,storage,runner}.py`; `Inventory-API/tests/test_rfp_response_api.py`; `task_queue/tests/test_rfp_response_tasks.py`; `rfp/tests/conftest.py` auto-start isolation.
+6. Docs/config: `docs/rfp-response/design.md`, `data/pipelines/rfp_response/README.md`, `data/pipelines/README.md`, `data/pipelines/rfp_intake/README.md`, `.env.example`.
+
+What changed:
+1. Part 2 consumes only `rfp_intake.handoff.v1` — no PDF/Markdown re-read. Each active department has its own generator; a section subgraph runs `generate -> 3 parallel evaluators -> aggregate` and retries only that section with rule-anchored feedback.
+2. Readability is deterministic (`py-readability-metrics` + word/sentence proxies); relevance is deterministic coverage plus one LLM review (an evaluator outage becomes `needs_human_review`, not a generator retry); compliance is deterministic against `RPF-BRIEFING.md` §5 plus no-invented-volume traceability.
+3. The iteration limit (default 3) is per section. Exhausted sections keep the last draft + `EvaluationResult`, are marked `needs_human_review`, and remain in the `rfp_response.handoff.v1` Part 3 handoff.
+4. A `rfp_response_runs` row is created per run; multiple runs are retained. Run state (`queued/running/succeeded/needs_review/failed`) is authoritative for API `response_state`, resolving the `under_evaluation` ambiguity.
+5. Part 1 auto-starts Part 2 after `intake_complete` (`RFP_RESPONSE_AUTO_START`, default on) and enqueues `nexova.generate_rfp_response`; enqueue failure marks the ticket/run `failed` but preserves the intake handoff for retry. Manual retry is `POST /rfp/tickets/{id}/response`.
+6. Drafts/evaluations persist in the reserved `rfp_department_sections` columns; the progress sink updates drafts/evals and moves `drafting ↔ under_evaluation` in real time. Final persistence writes sections, run state, handoff, and ticket status atomically.
+7. KB grounding is optional and graceful. Because the KB lacks the 90-day guarantee/24h SLA and its prices are USD-only, those clauses are fixed prompt/compliance rules; Spain amounts are marked "to be confirmed in EUR" instead of converting currencies or inventing FX.
+8. UI skills applied (AGENTS.md §6): `frontend-design`, `reusable-ui-components`, `accessibility` (text pass/fail labels, aria-live/alert, focus-visible, disabled busy state), `vercel-react-best-practices` (derived state, functional callbacks, no new data library). Next 16 client-component docs were read before edits.
+9. No new dependencies; no protected path was modified (`.env`, `data/raw` source, `infra`, `mcps`, `internal`, `CONTEXT.md` untouched). Live upload artifacts under `data/raw` are the approved runtime exception.
+
+Validation performed:
+1. Root pipeline suite: `uv run pytest -q` → 142 passed (includes 27 new Part 2 generator/evaluator/compliance tests and Part 1 regression).
+2. Full backend suite (activated `backrooms/services/.venv`): `PYTHONPATH="../..;.." pytest -q` → 688 passed.
+3. Focused backend Part 2 suites: `rfp/tests` (62 passed), `task_queue/tests/test_rfp_response_tasks.py` (3), `Inventory-API/tests/test_rfp_response_api.py` (10).
+4. Frontend: `npx jest --runInBand uis/backoffice/lib/__tests__/rfp.test.ts` → 15 passed; full `npx jest --runInBand` → 176 passed across 20 suites; `npx tsc --noEmit -p uis/backoffice/tsconfig.json` clean; `npm run lint` clean; `npm run build` generated `/rfp`.
+5. Deterministic BRIEFING-anchored failure covered: Spain + USD + 10 business days → `compliance.pass == false` with `currency-by-hq`, `exec-search-min-15-business-days`, and `satisfaction-guarantee-90d`.
+6. Live Docker/real-LLM verification completed against the three briefing PDFs:
+   - `nexova-request-1.pdf` (Vantex, Spain/EUR, `seleccion`+`capacitacion`) → `complete`; `seleccion` passed in 1 iteration, `capacitacion` in 3; EUR only, 90-day guarantee present, >=15-business-day executive-search delivery.
+   - `nexova-request-2.pdf` (NubeSoft, Miami/USD, `soporte`) → `complete`; passed in 2 iterations with explicit 24-hour response SLA and USD pricing.
+   - `nexova-request-3.pdf` → `discarded` as an ATS vendor pitch; no response run created.
+   - Evidence (run ids, excerpts, failing fixture): `docs/rfp-response/evidence/live-smoke.md`.
+7. The live run exposed and fixed two calibration issues: English Flesch formulas are now applied only to English sections (non-English sections use word/sentence proxies), and pricing-tier ("up to 15 people") / volume-only price-basis wording is no longer flagged as an invented volume or unpriced currency amount. The final Vantex re-run passed both sections.
+8. `docker compose config -q` passed; the live API exposed `POST /rfp/tickets/{id}/response`; `rfp_response_runs` was created in the live database.
+9. A temporary smoke-test app user was created through the normal registration API for live calls and deleted afterwards; `suppliers_db.json` is unchanged.
+
+Remaining risks / notes:
+1. The milestone PR still needs one passing and one failing section in the description; the live evidence file plus the deterministic fixture provide both.
+2. LLM output remains probabilistic; strict evaluation, one JSON repair retry, per-section limits, and operational `failed` handling keep the ticket truthful.
+3. `under_evaluation` is both an in-progress and a successful terminal status; consumers must read `response_state`/the run row, not ticket status alone.
+4. Re-running from `under_evaluation` success is intentionally rejected; only `not_started`, `needs_human_review`, and retryable `failed` states expose the action.
+5. `RFP_RESPONSE_CLIENT_DENYLIST` defaults empty; the anonymization rule is only authoritative for configured client names (the heuristic is a warning-style guard).
+6. No commit was performed (left to the developer).
+
 # RFP intake & routing — Milestone 9 Part 1 (2026-12-07)
 
 Scope changed:

@@ -23,6 +23,13 @@ from services.rfp import db as rfp_db  # noqa: E402
 from services.rfp.storage import ensure_rfp_schema  # noqa: E402
 
 
+@pytest.fixture(autouse=True)
+def _disable_response_auto_start(monkeypatch):
+    """Keep Part 1 runner assertions deterministic; auto-start has its own tests."""
+
+    monkeypatch.setenv("RFP_RESPONSE_AUTO_START", "0")
+
+
 @pytest.fixture()
 def rfp_engine(monkeypatch):
     """An isolated in-memory SQLite engine wired into the worker DB handle."""

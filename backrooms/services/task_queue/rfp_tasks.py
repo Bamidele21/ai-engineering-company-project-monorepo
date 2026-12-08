@@ -1,8 +1,8 @@
-"""Celery task for RFP intake (Milestone 9, Part 1).
+"""Celery tasks for RFP intake (Part 1) and response generation (Part 2).
 
-The message carries only the ticket id; the worker loads the staged PDF path
-and metadata from PostgreSQL. The global Celery limits (180 s/90 s) are too
-short for PDF conversion plus several LLM calls, so this task overrides them.
+The message carries only a ticket or run id; the worker loads all state from
+PostgreSQL. The global Celery limits (180 s/90 s) are too short for PDF
+conversion and several LLM calls, so these tasks override them.
 """
 
 from __future__ import annotations
@@ -20,6 +20,10 @@ TASK_NAME = "nexova.process_rfp_intake"
 TASK_TIME_LIMIT = 900
 TASK_SOFT_TIME_LIMIT = 840
 
+RESPONSE_TASK_NAME = "nexova.generate_rfp_response"
+RESPONSE_TASK_TIME_LIMIT = 1_800
+RESPONSE_TASK_SOFT_TIME_LIMIT = 1_740
+
 
 @celery_app.task(
     bind=True,
@@ -31,6 +35,18 @@ def process_rfp_intake(self, ticket_id: str) -> dict[str, Any]:
     from services.rfp.runner import run_intake
 
     return run_intake(ticket_id)
+
+
+@celery_app.task(
+    bind=True,
+    name=RESPONSE_TASK_NAME,
+    time_limit=RESPONSE_TASK_TIME_LIMIT,
+    soft_time_limit=RESPONSE_TASK_SOFT_TIME_LIMIT,
+)
+def generate_rfp_response(self, run_id: str) -> dict[str, Any]:
+    from services.rfp.runner import run_response
+
+    return run_response(run_id)
 
 
 @signals.worker_process_init.connect

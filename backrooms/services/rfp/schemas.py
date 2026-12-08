@@ -42,6 +42,8 @@ class RfpSectionRead(BaseModel):
     open_questions: list[str] = Field(default_factory=list)
     relevant_extracts: list[str] = Field(default_factory=list)
     rationale: str | None = None
+    draft_content: str | None = None
+    evaluation_results: dict[str, Any] | None = None
 
 
 class RfpTicketSummary(BaseModel):
@@ -56,6 +58,7 @@ class RfpTicketSummary(BaseModel):
     departments_needed: list[str] = Field(default_factory=list)
     error_message: str | None = None
     is_stale: bool = False
+    response_state: str = "pending_intake"
 
 
 class RfpTicketDetail(RfpTicketSummary):
@@ -67,3 +70,13 @@ class RfpTicketDetail(RfpTicketSummary):
     sections: list[RfpSectionRead] = Field(default_factory=list)
     synthesis: dict[str, Any] | None = None
     handoff_payload: dict[str, Any] | None = None
+    response_handoff: dict[str, Any] | None = None
+    response_run_id: str | None = None
+    response_phase: str | None = None
+
+
+class RfpResponseAccepted(BaseModel):
+    ticket_id: uuid.UUID
+    run_id: uuid.UUID
+    status: str
+    message: str | None = None

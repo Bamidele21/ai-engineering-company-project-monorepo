@@ -14,6 +14,7 @@ from services.rfp.db import get_engine
 from services.rfp.models import (
     RfpDepartmentSection,
     RfpMetadata,
+    RfpResponseRun,
     RfpTicket,
 )
 
@@ -42,7 +43,7 @@ def _utcnow() -> datetime:
 
 
 def ensure_rfp_schema(engine: Engine | None = None) -> None:
-    """Create the three RFP tables on PostgreSQL or a SQLite test engine."""
+    """Create the RFP tables on PostgreSQL or a SQLite test engine."""
 
     target = engine or get_engine()
     from sqlmodel import SQLModel
@@ -53,6 +54,7 @@ def ensure_rfp_schema(engine: Engine | None = None) -> None:
             RfpTicket.__table__,
             RfpMetadata.__table__,
             RfpDepartmentSection.__table__,
+            RfpResponseRun.__table__,
         ],
         checkfirst=True,
     )
@@ -222,6 +224,9 @@ def reset_ticket_results(session: Session, ticket: RfpTicket) -> None:
             RfpDepartmentSection.ticket_id == ticket.id
         )
     )
+    session.execute(
+        delete(RfpResponseRun).where(RfpResponseRun.ticket_id == ticket.id)
+    )
     metadata = session.get(RfpMetadata, ticket.id)
     if metadata is not None:
         session.delete(metadata)
@@ -234,3 +239,193 @@ def reset_ticket_results(session: Session, ticket: RfpTicket) -> None:
     session.add(ticket)
     session.commit()
     session.refresh(ticket)
+
+
+# ---------------------------------------------------------------------------
+# Part 2: response runs and per-section drafts/evaluations
+# ---------------------------------------------------------------------------
+
+_UNSET = object()
+
+
+def create_response_run(
+    session: Session,
+    *,
+    ticket_id: uuid.UUID,
+    state: str = "queued",
+    celery_task_id: str | None = None,
+    commit: bool = True,
+) -> RfpResponseRun:
+    run = RfpResponseRun(
+        ticket_id=ticket_id, state=state, celery_task_id=celery_task_id
+    )
+    session.add(run)
+    if commit:
+        session.commit()
+        session.refresh(run)
+    else:
+        session.flush()
+    return run
+
+
+def get_response_run(
+    session: Session, run_id: uuid.UUID | str
+) -> RfpResponseRun | None:
+    key = uuid.UUID(str(run_id)) if not isinstance(run_id, uuid.UUID) else run_id
+    return session.get(RfpResponseRun, key)
+
+
+def get_latest_response_run(
+    session: Session, ticket_id: uuid.UUID
+) -> RfpResponseRun | None:
+    statement = (
+        select(RfpResponseRun)
+        .where(RfpResponseRun.ticket_id == ticket_id)
+        .order_by(RfpResponseRun.created_at.desc())
+        .limit(1)
+    )
+    return session.exec(statement).first()
+
+
+def get_latest_response_runs_for_tickets(
+    session: Session, ticket_ids: Iterable[uuid.UUID]
+) -> dict[uuid.UUID, RfpResponseRun]:
+    ids = list(ticket_ids)
+    if not ids:
+        return {}
+    rows = session.exec(
+        select(RfpResponseRun)
+        .where(RfpResponseRun.ticket_id.in_(ids))
+        .order_by(RfpResponseRun.created_at.desc())
+    ).all()
+    latest: dict[uuid.UUID, RfpResponseRun] = {}
+    for row in rows:
+        latest.setdefault(row.ticket_id, row)
+    return latest
+
+
+def update_response_run(
+    session: Session,
+    run: RfpResponseRun,
+    *,
+    state: str | None = None,
+    phase: Any = _UNSET,
+    handoff_payload: Any = _UNSET,
+    error_message: Any = _UNSET,
+    runner_attempts: int | None = None,
+    started_at: Any = _UNSET,
+    finished_at: Any = _UNSET,
+    commit: bool = True,
+) -> RfpResponseRun:
+    if state is not None:
+        run.state = state
+    if phase is not _UNSET:
+        run.phase = phase
+    if handoff_payload is not _UNSET:
+        run.handoff_payload = handoff_payload
+    if error_message is not _UNSET:
+        run.error_message = error_message
+    if runner_attempts is not None:
+        run.runner_attempts = runner_attempts
+    if started_at is not _UNSET:
+        run.started_at = started_at
+    if finished_at is not _UNSET:
+        run.finished_at = finished_at
+    run.updated_at = _utcnow()
+    session.add(run)
+    if commit:
+        session.commit()
+        session.refresh(run)
+    return run
+
+
+def update_section_response(
+    session: Session,
+    ticket_id: uuid.UUID,
+    department_id: str,
+    *,
+    draft_content: Any = _UNSET,
+    evaluation_results: Any = _UNSET,
+    commit: bool = True,
+) -> RfpDepartmentSection | None:
+    section = session.exec(
+        select(RfpDepartmentSection).where(
+            RfpDepartmentSection.ticket_id == ticket_id,
+            RfpDepartmentSection.department_id == department_id,
+        )
+    ).first()
+    if section is None:
+        return None
+    if draft_content is not _UNSET:
+        section.draft_content = draft_content
+    if evaluation_results is not _UNSET:
+        section.evaluation_results = evaluation_results
+    section.updated_at = _utcnow()
+    session.add(section)
+    if commit:
+        session.commit()
+        session.refresh(section)
+    return section
+
+
+def reset_response_results(session: Session, ticket_id: uuid.UUID) -> None:
+    """Clear drafts/evaluations for a re-run; keep key aspects and run history."""
+
+    sections = session.exec(
+        select(RfpDepartmentSection).where(
+            RfpDepartmentSection.ticket_id == ticket_id
+        )
+    ).all()
+    for section in sections:
+        section.draft_content = None
+        section.evaluation_results = None
+        section.updated_at = _utcnow()
+        session.add(section)
+    session.commit()
+
+
+def save_response_result(
+    session: Session,
+    ticket: RfpTicket,
+    run: RfpResponseRun,
+    *,
+    sections: Iterable[dict[str, Any]],
+    handoff_payload: dict[str, Any],
+    ticket_status: str,
+    run_state: str,
+    error_message: str | None = None,
+) -> None:
+    """Persist final sections, run state, handoff, and ticket status atomically."""
+
+    for result in sections:
+        department_id = str(result.get("department_id") or "")
+        evaluation = dict(result.get("evaluation_result") or {})
+        stored = {
+            **evaluation,
+            "review_status": result.get("review_status"),
+            "iterations": int(result.get("iterations") or 0),
+            "open_questions": list(result.get("open_questions") or []),
+            "reference_sources": list(result.get("reference_sources") or []),
+            "history": list(result.get("evaluation_history") or []),
+        }
+        update_section_response(
+            session,
+            ticket.id,
+            department_id,
+            draft_content=str(result.get("draft_content") or ""),
+            evaluation_results=stored,
+            commit=False,
+        )
+
+    run.state = run_state
+    run.phase = "done"
+    run.handoff_payload = dict(handoff_payload)
+    run.error_message = error_message
+    run.finished_at = _utcnow()
+    run.updated_at = _utcnow()
+    ticket.status = ticket_status
+    ticket.error_message = error_message
+    ticket.updated_at = _utcnow()
+    session.add(run)
+    session.add(ticket)
+    session.commit()

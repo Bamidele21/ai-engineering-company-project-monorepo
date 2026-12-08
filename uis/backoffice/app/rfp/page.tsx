@@ -7,9 +7,10 @@ import { RfpTicketDetail } from "@/components/rfp/RfpTicketDetail";
 import { RfpTicketList } from "@/components/rfp/RfpTicketList";
 import { RfpUploadForm } from "@/components/rfp/RfpUploadForm";
 import {
-  isTerminalStatus,
+  isTicketSettled,
   listRfpTickets,
   pollRfpTicket,
+  triggerRfpResponse,
   type RfpAccepted,
   type RfpTicketDetail as RfpTicketDetailData,
   type RfpTicketSummary,
@@ -23,6 +24,8 @@ export default function RfpPage() {
   const [selected, setSelected] = useState<RfpTicketDetailData | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState("");
+  const [actionError, setActionError] = useState("");
+  const [actionPending, setActionPending] = useState(false);
   const [refreshToken, setRefreshToken] = useState(0);
   const pollGeneration = useRef(0);
 
@@ -77,7 +80,7 @@ export default function RfpPage() {
         }
         setSelected(ticket);
         setDetailLoading(false);
-        if (isTerminalStatus(ticket.status)) {
+        if (isTicketSettled(ticket)) {
           void loadTickets();
         }
       })
@@ -103,17 +106,39 @@ export default function RfpPage() {
   }, []);
 
   const handleUploaded = (accepted: RfpAccepted) => {
+    setActionError("");
     setSelectedId(accepted.ticket_id);
     refresh();
   };
 
   const handleSelect = (ticketId: string) => {
+    setActionError("");
     if (ticketId === selectedId) {
       refresh();
       return;
     }
     setSelectedId(ticketId);
   };
+
+  const handleGenerate = useCallback(
+    async (ticketId: string) => {
+      setActionPending(true);
+      setActionError("");
+      try {
+        await triggerRfpResponse(ticketId);
+        refresh();
+      } catch (requestError) {
+        setActionError(
+          requestError instanceof Error
+            ? requestError.message
+            : "The proposal draft could not be started."
+        );
+      } finally {
+        setActionPending(false);
+      }
+    },
+    [refresh]
+  );
 
   return (
     <BackofficeShell
@@ -156,6 +181,9 @@ export default function RfpPage() {
           isLoading={detailLoading}
           error={detailError}
           onRefresh={refresh}
+          onGenerate={handleGenerate}
+          actionPending={actionPending}
+          actionError={actionError}
         />
       </div>
 

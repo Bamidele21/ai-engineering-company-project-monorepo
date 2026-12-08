@@ -30,6 +30,27 @@ summary plus a Part 2 handoff payload.
 
 ---
 
+## Nexova RFP response generation pipeline (`rfp_response/`)
+
+Milestone 9 Part 2's dedicated LangGraph workflow: consume the Part 1 handoff,
+draft one proposal section per active department, evaluate every section in
+parallel for readability, relevance, and BRIEFING compliance, and retry failed
+sections with concrete feedback up to a per-section limit.
+
+- Runs asynchronously through the Celery worker
+  (`nexova.generate_rfp_response`); the HTTP trigger is
+  `POST /rfp/tickets/{id}/response` in `backrooms/services/rfp/router.py`.
+- Backend ownership (run rows, statuses, drafts, evaluations, Part 3 handoff) is
+  in `backrooms/services/rfp/runner.py`, `progress.py`, `service.py`, and
+  `storage.py`.
+- Graph, `EvaluationResult`, statuses, and the `rfp_response.handoff.v1`
+  contract are documented in [rfp_response/README.md](./rfp_response/README.md).
+- Design decisions (run-state truthfulness, evaluation rules, KB gaps,
+  currency/anonymization policy) are in
+  [docs/rfp-response/design.md](../../docs/rfp-response/design.md).
+
+---
+
 ## Nexova weekly office and programme performance pipeline
 
 This pipeline reads the four allowlisted inventory events from `public.telemetry_events`, computes the four briefing KPIs, and upserts them into `reporting.weekly_office_program_performance`. It never writes to `telemetry_events`.
