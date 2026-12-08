@@ -85,6 +85,10 @@ class User(BaseModel):
 	hashed_password: str
 	is_active: bool = True
 	role: UserRole = "user"
+	# Part 3 approval access. A user may be assigned to one or more departments;
+	# Marcos Ibáñez additionally carries the arbiter flag.
+	department_ids: list[str] = Field(default_factory=list)
+	is_arbiter: bool = False
 	uuid: str = Field(default_factory=lambda: str(uuid4()))
 	created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
@@ -129,7 +133,25 @@ class UserDetail(BaseModel):
 	email: EmailStr
 	role: UserRole
 	is_active: bool
+	department_ids: list[str] = Field(default_factory=list)
+	is_arbiter: bool = False
 	created_at: datetime
+
+
+class UserApprovalAccessRead(BaseModel):
+	"""Admin projection for the Part 3 approver assignment screen."""
+
+	id: int
+	email: EmailStr
+	role: UserRole
+	is_active: bool
+	department_ids: list[str] = Field(default_factory=list)
+	is_arbiter: bool = False
+
+
+class UserApprovalAccessUpdate(BaseModel):
+	department_ids: list[str] = Field(default_factory=list)
+	is_arbiter: bool = False
 
 
 class AuthenticatedUser(User):
@@ -164,6 +186,8 @@ class CurrentUserWithProfile(BaseModel):
 	id: int
 	email: EmailStr
 	role: UserRole
+	department_ids: list[str] = Field(default_factory=list)
+	is_arbiter: bool = False
 	profile: ProfileResponse
 
 

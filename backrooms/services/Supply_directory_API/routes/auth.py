@@ -99,6 +99,8 @@ def get_me(
 		id=current_user.id,
 		email=current_user.email,
 		role=current_user.role,
+		department_ids=list(current_user.department_ids),
+		is_arbiter=bool(current_user.is_arbiter),
 		profile=_profile_response(profile_entry),
 	)
 

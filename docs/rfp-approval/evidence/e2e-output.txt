@@ -1,0 +1,50 @@
+E2E RESULT
+{
+  "ticket_id": "558d6785-26b2-4044-85b9-47a727bbbbee",
+  "approval_run_id": "566cf6d0-7fe2-4bd0-9f24-251bcaf7f016",
+  "ticket_status": "done",
+  "approval_state": "succeeded",
+  "approval_trace_nodes": [
+    "prepare",
+    "arbitrate",
+    "interrupt",
+    "arbitrate",
+    "interrupt",
+    "await_approval",
+    "record_approved",
+    "await_approval",
+    "record_approved",
+    "finalize_document"
+  ],
+  "final_document_currency": "EUR",
+  "final_document_sections": [
+    "seleccion",
+    "capacitacion"
+  ]
+}
+
+FINAL DOCUMENT
+
+# Pricing proposal — Vantex Retail Group
+
+**RFP:** NXV-RFP-558D6785
+**Client headquarters:** spain
+**Currency:** EUR
+**Generated:** 2026-12-08T08:21:35.587639+00:00
+
+---
+## Talent Selection Operations — approved by Javier Almeida on 2026-12-08T08:21:35.564727+00:00
+
+We will fill the 5 mid-management roles with a shortlist of qualified candidates. Our executive search team will map the market, interview a calibrated shortlist, and present the final candidates to the client. We commit to a time-to-close of 20 business days. All Nexova engagements include our standard 90-day satisfaction guarantee. Pricing is quoted in EUR. We will agree the final role profiles with Javier Almeida before launching the search. Weekly progress updates keep the client informed and allow early course correction. The final shortlist will include a written assessment of each candidate against the agreed profile.
+
+## Corporate Training — approved by Elena Vargas on 2026-12-08T08:21:35.515462+00:00
+
+The leadership program runs for 8 weeks and starts in 6 weeks. It combines monthly workshops with practical assignments for the 40 participants. All Nexova engagements include our standard 90-day satisfaction guarantee. Pricing is quoted in EUR. Elena Vargas will confirm the delivery format and the participant list before the first session. Each module includes a short assessment so the client can see progress. The programme closes with a practical leadership project and a written recommendation for each participant.
+---
+
+## Standard terms
+
+All Nexova engagements include our standard 90-day satisfaction guarantee.
+
+
+E2E OK

@@ -51,6 +51,30 @@ sections with concrete feedback up to a per-section limit.
 
 ---
 
+## Nexova RFP approval and completion pipeline (`rfp_approval/`)
+
+Milestone 9 Part 3's dedicated LangGraph workflow: consume the
+`rfp_response.handoff.v1`, run deterministic BRIEFING arbitration, pause each
+active department on a real human approval (`interrupt`), regenerate rejected
+sections through the Part 2 generator/evaluators with a capped revision loop,
+and consolidate only all-approved sections into the final proposal.
+
+- Runs asynchronously through the Celery worker
+  (`nexova.run_rfp_approval` / `nexova.resume_rfp_approval`); the HTTP actions
+  are `POST /rfp/tickets/{id}/approval` and
+  `POST /rfp/tickets/{id}/approvals/{department_id}`.
+- Durable checkpoints use Postgres/Supabase through
+  `backrooms/services/rfp/checkpointer.py`; tests inject `MemorySaver`.
+- Backend ownership (runs, tasks, decisions, final documents, statuses) is in
+  `backrooms/services/rfp/{models,storage,service,runner,progress,router}.py`.
+- Graph, arbitration triggers, statuses, trace shape, and the final-document
+  contract are documented in [rfp_approval/README.md](./rfp_approval/README.md).
+- Design decisions (branch-scoped interrupts, checkpoint identity, arbitration
+  evidence, approval authorization) are in
+  [docs/rfp-approval/design.md](../../docs/rfp-approval/design.md).
+
+---
+
 ## Nexova weekly office and programme performance pipeline
 
 This pipeline reads the four allowlisted inventory events from `public.telemetry_events`, computes the four briefing KPIs, and upserts them into `reporting.weekly_office_program_performance`. It never writes to `telemetry_events`.

@@ -6,19 +6,32 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, Iterable
 
-from sqlmodel import Session
+from sqlmodel import Session, select
 
 from data.pipelines.rfp_intake.departments import department_name, department_owner
 from services.rfp import storage
 from services.rfp.models import (
+    RfpApprovalDecision,
+    RfpApprovalRun,
+    RfpApprovalTask,
     RfpDepartmentSection,
+    RfpFinalDocument,
     RfpMetadata,
     RfpResponseRun,
     RfpTicket,
 )
 from services.rfp.status import (
+    ACTIVE_APPROVAL_RUN_STATES,
     ACTIVE_RESPONSE_RUN_STATES,
     ANALYZING,
+    APPROVAL_AWAITING,
+    APPROVAL_FAILED,
+    APPROVAL_NEEDS_REVIEW,
+    APPROVAL_QUEUED,
+    APPROVAL_RESUMING,
+    APPROVAL_RUNNING,
+    APPROVAL_SUCCEEDED,
+    DONE,
     DRAFTING,
     DISCARDED,
     FAILED,
@@ -31,9 +44,11 @@ from services.rfp.status import (
     RESPONSE_RUNNING,
     RESPONSE_SUCCEEDED,
     UNDER_EVALUATION,
+    WAITING_FOR_APPROVAL,
     InvalidStatusTransition,
     can_transition,
 )
+from data.pipelines.rfp_approval.decisions import DecisionError, normalize_decision
 
 HANDOFF_SCHEMA = "rfp_intake.handoff.v1"
 RESPONSE_HANDOFF_SCHEMA = "rfp_response.handoff.v1"
@@ -62,7 +77,14 @@ def _apply_transition(
     ticket.updated_at = _utcnow()
     if target == FAILED:
         ticket.error_message = (error_message or "RFP processing failed")[:MAX_ERROR_CHARS]
-    elif target in {ANALYZING, DRAFTING, UNDER_EVALUATION, NEEDS_HUMAN_REVIEW}:
+    elif target in {
+        ANALYZING,
+        DRAFTING,
+        UNDER_EVALUATION,
+        NEEDS_HUMAN_REVIEW,
+        WAITING_FOR_APPROVAL,
+        DONE,
+    }:
         ticket.error_message = None
 
 
@@ -433,9 +455,345 @@ def finalize_response_run(
     return handoff
 
 
+class ApprovalRunInProgress(RuntimeError):
+    """An approval run is already active for this ticket."""
+
+
+class ApprovalRunBusy(RuntimeError):
+    """Another resume is currently claimed for this approval run."""
+
+
+class ApprovalDecisionConflict(RuntimeError):
+    """A decision already exists for this department and revision round."""
+
+
+APPROVAL_ENTRY_STATUSES = frozenset(
+    {UNDER_EVALUATION, NEEDS_HUMAN_REVIEW, FAILED}
+)
+
+
+def validate_response_handoff(
+    ticket: RfpTicket, response_run: RfpResponseRun | None
+) -> dict[str, Any]:
+    """Validate the Part 2 handoff before Part 3 starts."""
+
+    if response_run is None:
+        raise InvalidStatusTransition(
+            f"RFP ticket {ticket.id} has no persisted response run"
+        )
+    if response_run.state in ACTIVE_RESPONSE_RUN_STATES:
+        raise InvalidStatusTransition(
+            f"RFP ticket {ticket.id} still has an active response run"
+        )
+    payload = response_run.handoff_payload
+    if not isinstance(payload, dict) or payload.get("schema") != RESPONSE_HANDOFF_SCHEMA:
+        raise InvalidStatusTransition(
+            f"RFP ticket {ticket.id} has no valid {RESPONSE_HANDOFF_SCHEMA} handoff"
+        )
+    departments = payload.get("departments")
+    if not isinstance(departments, list) or not departments:
+        raise InvalidStatusTransition(
+            f"RFP ticket {ticket.id} has no active departments to approve"
+        )
+    return payload
+
+
+def _enrich_response_handoff(
+    session: Session, ticket: RfpTicket, handoff: dict[str, Any]
+) -> dict[str, Any]:
+    """Add the Part 1 key aspects and row ids needed by in-loop revisions."""
+
+    enriched = dict(handoff)
+    departments: list[dict[str, Any]] = []
+    for entry in handoff.get("departments") or []:
+        if not isinstance(entry, dict):
+            continue
+        department = dict(entry)
+        department_id = str(department.get("department_id") or "").strip().lower()
+        row = storage.get_section(session, ticket.id, department_id)
+        if row is not None:
+            department.setdefault("key_aspects", dict(row.key_aspects or {}))
+            department.setdefault(
+                "relevant_extracts", list(row.relevant_extracts or [])
+            )
+            department.setdefault("open_questions", list(row.open_questions or []))
+            department["section_row_id"] = str(row.id)
+            department.setdefault("owner", row.owner_name or "")
+        departments.append(department)
+    enriched["departments"] = departments
+    return enriched
+
+
+def start_approval_run(
+    session: Session,
+    ticket: RfpTicket,
+    *,
+    response_run: RfpResponseRun | None = None,
+    celery_task_id: str | None = None,
+) -> RfpApprovalRun:
+    """Create a queued Part 3 run from the persisted Part 2 handoff.
+
+    The ticket status is intentionally not moved to ``waiting_for_approval``
+    here: the runner does that only after it observes real pending interrupts,
+    so an enqueue failure cannot strand the ticket.
+    """
+
+    if ticket.status not in APPROVAL_ENTRY_STATUSES:
+        raise InvalidStatusTransition(
+            f"Cannot start approvals for ticket {ticket.id} in status {ticket.status}"
+        )
+    latest = storage.get_latest_approval_run(session, ticket.id)
+    if latest is not None and latest.state in ACTIVE_APPROVAL_RUN_STATES:
+        raise ApprovalRunInProgress(
+            f"RFP ticket {ticket.id} already has an active approval run"
+        )
+    resolved_response = response_run or storage.get_latest_response_run(
+        session, ticket.id
+    )
+    handoff = validate_response_handoff(ticket, resolved_response)
+    enriched = _enrich_response_handoff(session, ticket, handoff)
+
+    storage.reset_approval_results(session, ticket.id)
+    run_id = uuid.uuid4()
+    run = storage.create_approval_run(
+        session,
+        ticket_id=ticket.id,
+        response_run_id=resolved_response.id,
+        thread_id=f"rfp-{ticket.id}:approval:{run_id}",
+        handoff_payload=enriched,
+        state=APPROVAL_QUEUED,
+        celery_task_id=celery_task_id,
+        run_id=run_id,
+    )
+    return run
+
+
+def record_approval_decision(
+    session: Session,
+    run: RfpApprovalRun,
+    task: RfpApprovalTask,
+    *,
+    action: str,
+    feedback: str,
+    actor: dict[str, Any],
+    interrupt_id: str | None = None,
+) -> RfpApprovalDecision:
+    """Persist one human decision and atomically claim the run for resume."""
+
+    if task.run_id != run.id:
+        raise InvalidStatusTransition("The approval task does not belong to the run")
+    if run.state not in ACTIVE_APPROVAL_RUN_STATES:
+        raise InvalidStatusTransition(
+            f"Approval run {run.id} is not active (state={run.state})"
+        )
+    if task.status != "awaiting_approval":
+        raise InvalidStatusTransition(
+            f"Department {task.department_id} is not awaiting approval "
+            f"(status={task.status})"
+        )
+    try:
+        normalized = normalize_decision(
+            {
+                "action": action,
+                "feedback": feedback,
+                "actor": actor,
+                "approver": actor.get("name") or actor.get("email") or "",
+                "approver_user_id": actor.get("user_id"),
+                "approver_email": actor.get("email"),
+            }
+        )
+    except DecisionError:
+        raise
+
+    locked = session.exec(
+        select(RfpApprovalRun)
+        .where(RfpApprovalRun.id == run.id)
+        .with_for_update()
+    ).first()
+    if locked is None:
+        raise InvalidStatusTransition("The approval run disappeared")
+    if locked.active_resume_decision_id is not None:
+        raise ApprovalRunBusy(
+            "Another approval decision is already being resumed for this run"
+        )
+    existing = storage.get_approval_decision_for_round(
+        session, run.id, task.department_id, task.revision_round
+    )
+    if existing is not None:
+        raise ApprovalDecisionConflict(
+            f"A decision already exists for {task.department_id} "
+            f"round {task.revision_round}"
+        )
+
+    trigger_ids = [
+        str(item.get("trigger_id") or "")
+        for item in (task.arbitration or [])
+        if isinstance(item, dict)
+    ]
+    try:
+        decision = storage.create_approval_decision(
+            session,
+            run_id=run.id,
+            task_id=task.id,
+            ticket_id=run.ticket_id,
+            department_id=task.department_id,
+            revision_round=task.revision_round,
+            action=normalized["action"],
+            feedback=normalized["feedback"],
+            approver_user_id=normalized["approver_user_id"] or None,
+            approver_name=normalized["approver"] or str(actor.get("name") or ""),
+            approver_email=normalized["approver_email"] or str(actor.get("email") or ""),
+            trigger_ids=[value for value in trigger_ids if value],
+            interrupt_id=interrupt_id or task.interrupt_id,
+            commit=False,
+        )
+    except Exception as error:  # noqa: BLE001 - unique constraint race
+        session.rollback()
+        raise ApprovalDecisionConflict(
+            "The approval decision was already recorded"
+        ) from error
+
+    run.active_resume_decision_id = decision.id
+    run.state = APPROVAL_RESUMING
+    run.updated_at = _utcnow()
+    task.status = "decision_pending"
+    task.decision = normalized
+    task.updated_at = _utcnow()
+    session.add(run)
+    session.add(task)
+    session.commit()
+    session.refresh(decision)
+    return decision
+
+
+def mark_approval_run_failed(
+    session: Session,
+    run: RfpApprovalRun,
+    error: BaseException | str,
+    *,
+    ticket: RfpTicket | None = None,
+) -> RfpApprovalRun:
+    message = (
+        sanitize_error(error)
+        if isinstance(error, BaseException)
+        else str(error)[:MAX_ERROR_CHARS]
+    )
+    run.state = APPROVAL_FAILED
+    run.phase = "failed"
+    run.error_message = message
+    run.active_resume_decision_id = None
+    run.finished_at = _utcnow()
+    run.updated_at = _utcnow()
+    if ticket is None:
+        ticket = storage.get_ticket(session, run.ticket_id)
+    if ticket is not None and can_transition(ticket.status, FAILED):
+        _apply_transition(ticket, FAILED, error_message=message)
+        session.add(ticket)
+    session.add(run)
+    session.commit()
+    session.refresh(run)
+    return run
+
+
+def finalize_approval_run(
+    session: Session,
+    ticket: RfpTicket,
+    run: RfpApprovalRun,
+    *,
+    document: dict[str, Any] | None,
+    approved_tasks: Iterable[RfpApprovalTask],
+    needs_review: bool = False,
+    error_message: str | None = None,
+) -> RfpFinalDocument | None:
+    """Persist the final document and move the run/ticket to their terminal state."""
+
+    tasks = list(approved_tasks)
+    saved: RfpFinalDocument | None = None
+    for task in tasks:
+        if task.status != "approved":
+            continue
+        decision = task.decision or {}
+        approver = str(
+            decision.get("approver")
+            or decision.get("approver_name")
+            or task.owner_name
+            or ""
+        )
+        approved_at = _utcnow()
+        raw_decided = str(decision.get("decided_at") or "").strip()
+        if raw_decided:
+            try:
+                approved_at = datetime.fromisoformat(raw_decided)
+            except ValueError:
+                pass
+        storage.update_section_approval(
+            session,
+            ticket.id,
+            task.department_id,
+            status="approved",
+            approver=approver,
+            approved_at=approved_at,
+            commit=False,
+        )
+    if document is not None and not needs_review:
+        saved = storage.save_final_document(
+            session,
+            ticket_id=ticket.id,
+            approval_run_id=run.id,
+            document=document,
+            commit=False,
+        )
+
+    run.state = APPROVAL_NEEDS_REVIEW if needs_review else APPROVAL_SUCCEEDED
+    run.phase = "finalizing" if needs_review else "done"
+    run.active_resume_decision_id = None
+    run.error_message = error_message
+    run.finished_at = _utcnow()
+    run.updated_at = _utcnow()
+    target = NEEDS_HUMAN_REVIEW if needs_review else DONE
+    if ticket.status != target and can_transition(ticket.status, target):
+        _apply_transition(ticket, target, error_message=error_message)
+    session.add(run)
+    session.add(ticket)
+    session.commit()
+    session.refresh(run)
+    session.refresh(ticket)
+    return saved
+
+
+def approval_state(ticket: RfpTicket, run: RfpApprovalRun | None) -> str:
+    """Derive the Part 3 phase from the latest run row, not status alone."""
+
+    if ticket.status == DONE:
+        return "complete"
+    if run is None:
+        if ticket.status in {UNDER_EVALUATION, NEEDS_HUMAN_REVIEW}:
+            return "not_started"
+        if ticket.status == FAILED:
+            return "failed"
+        return "unavailable"
+    if run.state == APPROVAL_QUEUED:
+        return "queued"
+    if run.state == APPROVAL_RUNNING:
+        return "running"
+    if run.state == APPROVAL_AWAITING:
+        return "waiting_for_approval"
+    if run.state == APPROVAL_RESUMING:
+        return "resuming"
+    if run.state == APPROVAL_SUCCEEDED:
+        return "complete"
+    if run.state == APPROVAL_NEEDS_REVIEW:
+        return "needs_human_review"
+    if run.state == APPROVAL_FAILED:
+        return "failed"
+    return "unavailable"
+
+
 def response_state(ticket: RfpTicket, run: RfpResponseRun | None) -> str:
     """Derive the API/UI response phase from the run row, not status alone."""
 
+    if ticket.status == DONE:
+        return "complete"
     if ticket.status == DISCARDED:
         return "discarded"
     if run is None:

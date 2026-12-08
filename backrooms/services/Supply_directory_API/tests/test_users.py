@@ -126,3 +126,70 @@ def test_delete_user_rejects_non_owner(client, auth_headers):
 
 def test_delete_user_unknown_id_returns_404(client, admin_headers):
     assert client.delete("/users/9999", headers=admin_headers).status_code == 404
+
+
+# --- Part 3 approval access -------------------------------------------------
+
+
+def test_approval_access_requires_admin(client, auth_headers):
+    assert client.get("/users/approval-access", headers=auth_headers).status_code == 403
+    user_id = _me_id(client, auth_headers)
+    assert (
+        client.put(
+            f"/users/{user_id}/approval-access",
+            headers=auth_headers,
+            json={"department_ids": ["seleccion"], "is_arbiter": False},
+        ).status_code
+        == 403
+    )
+
+
+def test_admin_assigns_departments_and_arbiter_and_me_reflects_it(
+    client, admin_headers
+):
+    admin_id = _me_id(client, admin_headers)
+    response = client.put(
+        f"/users/{admin_id}/approval-access",
+        headers=admin_headers,
+        json={"department_ids": ["seleccion", "soporte"], "is_arbiter": True},
+    )
+    assert response.status_code == 200
+    assert response.json()["department_ids"] == ["seleccion", "soporte"]
+    assert response.json()["is_arbiter"] is True
+
+    me = client.get("/auth/me", headers=admin_headers).json()
+    assert me["department_ids"] == ["seleccion", "soporte"]
+    assert me["is_arbiter"] is True
+
+    listed = client.get("/users/approval-access", headers=admin_headers)
+    assert listed.status_code == 200
+    record = next(item for item in listed.json() if item["id"] == admin_id)
+    assert record["department_ids"] == ["seleccion", "soporte"]
+    assert record["is_arbiter"] is True
+
+
+def test_approval_access_validates_department_and_user(client, admin_headers):
+    admin_id = _me_id(client, admin_headers)
+    bad = client.put(
+        f"/users/{admin_id}/approval-access",
+        headers=admin_headers,
+        json={"department_ids": ["marketing"], "is_arbiter": False},
+    )
+    assert bad.status_code == 400
+    missing = client.put(
+        "/users/9999/approval-access",
+        headers=admin_headers,
+        json={"department_ids": [], "is_arbiter": False},
+    )
+    assert missing.status_code == 404
+
+
+def test_approval_access_deduplicates_departments(client, admin_headers):
+    admin_id = _me_id(client, admin_headers)
+    response = client.put(
+        f"/users/{admin_id}/approval-access",
+        headers=admin_headers,
+        json={"department_ids": ["seleccion", "seleccion"], "is_arbiter": False},
+    )
+    assert response.status_code == 200
+    assert response.json()["department_ids"] == ["seleccion"]

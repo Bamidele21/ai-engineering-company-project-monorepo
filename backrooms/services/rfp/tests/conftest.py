@@ -25,9 +25,11 @@ from services.rfp.storage import ensure_rfp_schema  # noqa: E402
 
 @pytest.fixture(autouse=True)
 def _disable_response_auto_start(monkeypatch):
-    """Keep Part 1 runner assertions deterministic; auto-start has its own tests."""
+    """Keep Part 1/2 runner assertions deterministic; auto-start has own tests."""
 
     monkeypatch.setenv("RFP_RESPONSE_AUTO_START", "0")
+    monkeypatch.setenv("RFP_APPROVAL_AUTO_START", "0")
+    monkeypatch.setenv("RFP_APPROVAL_CHECKPOINTER", "memory")
 
 
 @pytest.fixture()

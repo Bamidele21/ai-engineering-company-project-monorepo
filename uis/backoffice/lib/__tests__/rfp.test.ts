@@ -6,13 +6,19 @@ jest.mock("../auth/client", () => ({
 
 import { authorizedFetch } from "../auth/client";
 import {
+  canDecideDepartment,
+  canStartApproval,
   canStartResponse,
+  fetchRfpFinalDocument,
   fetchRfpTicket,
   isTicketSettled,
   listRfpTickets,
   pollRfpTicket,
+  startRfpApproval,
+  submitRfpApproval,
   triggerRfpResponse,
   uploadRfp,
+  type RfpApprovalState,
   type RfpResponseState,
   type RfpTicketDetail,
 } from "../rfp";
@@ -39,9 +45,16 @@ function responseStateFor(status: string): RfpResponseState {
   return "unavailable";
 }
 
+function approvalStateFor(status: string): RfpApprovalState {
+  if (status === "waiting_for_approval") return "waiting_for_approval";
+  if (status === "done") return "complete";
+  return "not_started";
+}
+
 function detail(
   status: string,
-  responseState?: RfpResponseState
+  responseState?: RfpResponseState,
+  approvalState?: RfpApprovalState
 ): RfpTicketDetail {
   return {
     ticket_id: "t-1",
@@ -56,6 +69,7 @@ function detail(
     error_message: null,
     is_stale: false,
     response_state: responseState ?? responseStateFor(status),
+    approval_state: approvalState ?? approvalStateFor(status),
     raw_pdf_path: "data/raw/rfp/t-1/original.pdf",
     markdown_path: "data/raw/rfp/t-1/document.md",
     classification: null,
@@ -64,9 +78,23 @@ function detail(
     sections: [],
     synthesis: null,
     handoff_payload: { schema: "rfp_intake.handoff.v1" },
-    response_handoff: null,
+    response_handoff: { schema: "rfp_response.handoff.v1" },
     response_run_id: null,
     response_phase: null,
+    approval: {
+      run_id: null,
+      state: approvalState ?? approvalStateFor(status),
+      phase: null,
+      thread_id: null,
+      pending_departments: [],
+      arbitration: {},
+      tasks: [],
+      trace: [],
+      final_document: null,
+      error_message: null,
+    },
+    my_approval_departments: [],
+    can_arbitrate: false,
   };
 }
 
@@ -258,5 +286,112 @@ describe("pollRfpTicket", () => {
         timeoutMs: 25,
       })
     ).rejects.toThrow("taking longer than expected");
+  });
+
+  it("keeps polling through waiting_for_approval and stops on done", async () => {
+    const tickets = [
+      detail("waiting_for_approval"),
+      detail("waiting_for_approval"),
+      detail("done"),
+    ];
+    const fetcher = jest.fn(async () => tickets.shift() ?? detail("done"));
+    const updates: string[] = [];
+
+    const ticket = await pollRfpTicket("t-1", {
+      fetcher,
+      sleep: async () => undefined,
+      onUpdate: (value) => updates.push(value.status),
+    });
+
+    expect(ticket.status).toBe("done");
+    expect(updates).toEqual(["waiting_for_approval", "waiting_for_approval", "done"]);
+    expect(fetcher).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe("approval client and permissions", () => {
+  it("starts an approval run", async () => {
+    authorizedFetchMock.mockResolvedValue(
+      jsonResponse(202, {
+        ticket_id: "t-1",
+        run_id: "approval-1",
+        approval_state: "queued",
+      })
+    );
+
+    const accepted = await startRfpApproval("t-1");
+
+    expect(accepted.run_id).toBe("approval-1");
+    const [url, init] = authorizedFetchMock.mock.calls[0];
+    expect(url).toContain("/rfp/tickets/t-1/approval");
+    expect(init?.method).toBe("POST");
+  });
+
+  it("posts a decision with feedback to the department endpoint", async () => {
+    authorizedFetchMock.mockResolvedValue(
+      jsonResponse(202, {
+        ticket_id: "t-1",
+        run_id: "approval-1",
+        task_id: "task-1",
+        department_id: "soporte",
+        action: "request_changes",
+        approval_state: "resuming",
+      })
+    );
+
+    await submitRfpApproval("t-1", "soporte", {
+      action: "request_changes",
+      feedback: "Add the 24h SLA.",
+    });
+
+    const [url, init] = authorizedFetchMock.mock.calls[0];
+    expect(url).toContain("/rfp/tickets/t-1/approvals/soporte");
+    expect(init?.method).toBe("POST");
+    expect(JSON.parse(String(init?.body))).toEqual({
+      action: "request_changes",
+      feedback: "Add the 24h SLA.",
+    });
+  });
+
+  it("fetches the final document", async () => {
+    authorizedFetchMock.mockResolvedValue(
+      jsonResponse(200, {
+        document_id: "doc-1",
+        ticket_id: "t-1",
+        currency: "EUR",
+        generated_at: "2026-12-08T00:00:00Z",
+        content_markdown: "# Proposal",
+        sections: [],
+      })
+    );
+
+    const document = await fetchRfpFinalDocument("t-1");
+    expect(document.currency).toBe("EUR");
+    const [url] = authorizedFetchMock.mock.calls[0];
+    expect(url).toContain("/rfp/tickets/t-1/final-document");
+  });
+
+  it("settles and gates actions by approval state", () => {
+    expect(isTicketSettled(detail("waiting_for_approval"))).toBe(false);
+    expect(isTicketSettled(detail("done"))).toBe(true);
+    expect(isTicketSettled(detail("under_evaluation", "complete", "running"))).toBe(
+      false
+    );
+    expect(canStartResponse(detail("waiting_for_approval"))).toBe(false);
+    expect(canStartResponse(detail("done"))).toBe(false);
+    expect(canStartApproval(detail("under_evaluation", "complete", "not_started"))).toBe(
+      true
+    );
+    expect(
+      canStartApproval(detail("waiting_for_approval", "complete", "waiting_for_approval"))
+    ).toBe(false);
+  });
+
+  it("only exposes decision controls to the assigned owner or arbiter", () => {
+    const own = { ...detail("waiting_for_approval"), my_approval_departments: ["soporte"] };
+    expect(canDecideDepartment(own, "soporte")).toBe(true);
+    expect(canDecideDepartment(own, "seleccion")).toBe(false);
+    const arbiter = { ...own, can_arbitrate: true };
+    expect(canDecideDepartment(arbiter, "seleccion")).toBe(true);
   });
 });
