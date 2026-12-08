@@ -23,6 +23,13 @@ from typing import Any
 from data.pipelines import rag as rag_pipeline
 
 from . import routing
+from .guardrails import isolation, observability
+from .guardrails.models import (
+    ACTION_SANITIZE,
+    FAILURE_SECURITY,
+    GUARDRAIL_EXTERNAL,
+)
+from .prompts import SUPPORT_AGENT_SYSTEM_PROMPT
 from .routing import SOURCE_INCIDENT, SOURCE_INVENTORY, SOURCE_RAG, SOURCE_ORDER
 from .state import (
     OUTCOME_ANSWERED,
@@ -138,6 +145,49 @@ def _error_text(error: BaseException) -> str:
     return f"{type(error).__name__}: {message[:200]}"
 
 
+def _content_findings_update(
+    state: dict[str, Any], findings: list[Any]
+) -> dict[str, Any]:
+    """Record neutralised external-content markers and expose them to traces."""
+
+    if not findings:
+        return {}
+    for finding in findings:
+        observability.record_event(
+            guardrail=GUARDRAIL_EXTERNAL,
+            failure_type=FAILURE_SECURITY,
+            action=ACTION_SANITIZE,
+            reason=finding.rule,
+            run_id=str(state.get("run_id") or ""),
+            conversation_id=str(state.get("conversation_id") or ""),
+        )
+    return {"content_findings": [finding.to_trace() for finding in findings]}
+
+
+def _sanitize_tool_result(
+    state: dict[str, Any],
+    result: Any,
+    *,
+    result_cls: Any,
+    location: str,
+) -> tuple[Any, dict[str, Any]]:
+    """Sanitize every string in a typed tool result before it enters state."""
+
+    records, findings = isolation.sanitize_records(
+        result.records, location=f"{location}.records"
+    )
+    error = result.error
+    if isinstance(error, str) and error:
+        sanitized_error = isolation.sanitize_text(
+            error, location=f"{location}.error"
+        )
+        error = sanitized_error.text
+        findings.extend(sanitized_error.findings)
+
+    cleaned = result_cls(result.outcome, records, error)
+    return cleaned, _content_findings_update(state, findings)
+
+
 def _append_source(state: dict[str, Any], source: str) -> list[str]:
     """Record a source in the order it was attempted (de-duplicated)."""
 
@@ -211,7 +261,7 @@ def receive_question(state: dict[str, Any]) -> dict[str, Any]:
 def route_after_receive(state: dict[str, Any]) -> str:
     if state.get("outcome") == OUTCOME_INVALID_INPUT:
         return "invalid_input"
-    return "resolve_pending"
+    return "guard_security"
 
 
 def classify_request(state: dict[str, Any]) -> dict[str, Any]:
@@ -256,12 +306,17 @@ def route_after_classify(state: dict[str, Any]) -> str:
 
 
 def retrieve_context(state: dict[str, Any]) -> dict[str, Any]:
-    """Embed the policy question and retrieve above-threshold context once."""
+    """Embed the policy question and retrieve above-threshold context once.
+
+    Retrieval runs exactly once. The returned chunks are external content: any
+    instruction-like marker is neutralised before the text can reach the
+    generation prompt.
+    """
 
     question = state.get("policy_question") or state["question"]
     sources = _append_source(state, SOURCE_RAG)
     try:
-        context = rag_pipeline.retrieve(question)
+        raw_context = rag_pipeline.retrieve(question)
     except Exception as error:  # noqa: BLE001 - mapped to safe_error by routing
         logger.warning("agent retrieval failed: %s", error)
         return {
@@ -271,10 +326,15 @@ def retrieve_context(state: dict[str, Any]) -> dict[str, Any]:
             "error": _error_text(error),
             "failed_node": "retrieve_context",
         }
+
+    context, findings = isolation.sanitize_retrieved_context(
+        list(raw_context or [])
+    )
     return {
-        "context": list(context or []),
+        "context": context,
         "sources": sources,
         "outcome": OUTCOME_RETRIEVED,
+        **_content_findings_update(state, findings),
     }
 
 
@@ -304,7 +364,11 @@ def generate_answer(state: dict[str, Any]) -> dict[str, Any]:
     memory_context = list(state.get("memory_context") or [])
     try:
         answer = rag_pipeline.generate_answer(
-            question, context, memory_context=memory_context
+            question,
+            context,
+            memory_context=memory_context,
+            system_prompt=SUPPORT_AGENT_SYSTEM_PROMPT,
+            untrusted_context=True,
         )
     except Exception as error:  # noqa: BLE001 - mapped to safe_error by routing
         logger.warning("agent generation failed: %s", error)
@@ -321,7 +385,7 @@ def route_after_generate(state: dict[str, Any]) -> str:
     if _plan(state) == [SOURCE_RAG]:
         if state.get("outcome") == OUTCOME_GENERATION_ERROR:
             return "safe_error"
-        return "self_evaluate"
+        return "guard_output"
     # Multi-source: continue with the tools; composition reports whichever
     # policy portion succeeded (or could not be confirmed).
     return _route_to_source(_pending_source(state))
@@ -341,9 +405,16 @@ def lookup_incident(state: dict[str, Any]) -> dict[str, Any]:
             TOOL_UNAVAILABLE, error=_error_text(error)
         )
 
+    result, findings_update = _sanitize_tool_result(
+        state,
+        result,
+        result_cls=IncidentLookupResult,
+        location="incident",
+    )
     update: dict[str, Any] = {
         "sources": sources,
         "tool_result": result.to_trace(),
+        **findings_update,
     }
 
     if _plan(state) == [SOURCE_INCIDENT]:
@@ -378,9 +449,16 @@ def lookup_inventory(state: dict[str, Any]) -> dict[str, Any]:
             TOOL_UNAVAILABLE, error=_error_text(error)
         )
 
+    result, findings_update = _sanitize_tool_result(
+        state,
+        result,
+        result_cls=InventoryLookupResult,
+        location="inventory",
+    )
     update: dict[str, Any] = {
         "sources": sources,
         "inventory_result": result.to_trace(),
+        **findings_update,
     }
 
     if _plan(state) == [SOURCE_INVENTORY]:

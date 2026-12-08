@@ -29,7 +29,7 @@ from .tools.contracts import (
     INVENTORY_SAFE_RECORD_FIELDS,
 )
 
-TRACE_SCHEMA_VERSION = 2
+TRACE_SCHEMA_VERSION = 3
 DEFAULT_PROJECT = "nexova-support-agent"
 DEFAULT_ENDPOINT = "https://api.smith.langchain.com"
 
@@ -50,6 +50,15 @@ _TRACE_UPDATE_KEYS = (
     "failed_node",
     "memory_decision",
     "memory_proposal",
+    "guard_scope",
+    "guard_action",
+    "guard_failure_type",
+    "guard_reason",
+    "redirect_required",
+    "content_findings",
+    "output_guard_action",
+    "output_guard_failure_type",
+    "output_guard_reason",
 )
 
 _FILTER_KEYS = ("status", "origin", "branch", "category")
@@ -339,6 +348,17 @@ def run_graph(
         ),
         "memory_decision": raw_state.get("memory_decision"),
         "memory_proposal": raw_state.get("memory_proposal"),
+        "guardrails": {
+            "scope": raw_state.get("guard_scope"),
+            "action": raw_state.get("guard_action"),
+            "failure_type": raw_state.get("guard_failure_type"),
+            "reason": raw_state.get("guard_reason"),
+            "redirect_required": bool(raw_state.get("redirect_required")),
+            "output_action": raw_state.get("output_guard_action"),
+            "output_failure_type": raw_state.get("output_guard_failure_type"),
+            "output_reason": raw_state.get("output_guard_reason"),
+            "content_findings": list(raw_state.get("content_findings") or []),
+        },
         "memory_facts": [
             {
                 "fact_id": fact.get("fact_id"),

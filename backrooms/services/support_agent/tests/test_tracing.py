@@ -33,11 +33,14 @@ def test_run_graph_records_ordered_sanitized_events(monkeypatch):
     nodes_run = [event["node"] for event in result.trace["events"]]
     assert nodes_run == [
         "receive_question",
+        "guard_security",
         "resolve_pending",
+        "guard_input",
         "recall_memory",
         "classify_request",
         "retrieve_context",
         "generate_answer",
+        "guard_output",
         "self_evaluate",
     ]
     retrieve_event = next(
@@ -50,7 +53,7 @@ def test_run_graph_records_ordered_sanitized_events(monkeypatch):
     assert "starting at 6,200 USD" not in json.dumps(result.trace["events"])
     assert result.outcome == OUTCOME_ANSWERED
     assert result.trace["run_id"] == result.run_id
-    assert result.trace["trace_version"] == 2
+    assert result.trace["trace_version"] == 3
     assert result.trace["route"] == "rag"
     assert result.trace["sources"] == ["rag"]
 

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import logging
 import uuid
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
 
@@ -20,6 +21,7 @@ from services.Supply_directory_API.auth.dependencies import get_current_user
 from services.Supply_directory_API.models import AuthenticatedUser
 
 from .graph import get_compiled_graph
+from .guardrails import observability
 from .models import AgentQueryRequest, AgentQueryResponse
 from .state import OUTCOME_ERROR, OUTCOME_INVALID_INPUT
 from .tracing import run_graph
@@ -73,3 +75,12 @@ def answer_question(
         memory_proposal=result.memory_proposal,
         memory_decision=result.memory_decision,
     )
+
+
+@router.get("/guardrails/summary")
+def guardrail_summary(
+    _current_user: AuthenticatedUser = Depends(get_current_user),
+) -> dict[str, Any]:
+    """Session summary of guardrail blocks, redirects, and sanitizations."""
+
+    return observability.snapshot()

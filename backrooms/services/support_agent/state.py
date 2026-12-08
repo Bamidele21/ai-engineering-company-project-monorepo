@@ -34,6 +34,8 @@ OUTCOME_INVENTORY_NOT_FOUND = "inventory_not_found"
 OUTCOME_INVENTORY_FALLBACK = "inventory_fallback"
 OUTCOME_COMPOSED = "composed"
 OUTCOME_MEMORY_ACK = "memory_ack"
+OUTCOME_GENERAL_ANSWERED = "general_answered"
+OUTCOME_GUARDRAIL_BLOCKED = "guardrail_blocked"
 OUTCOME_ERROR = "error"
 
 
@@ -68,6 +70,15 @@ class AgentState(TypedDict, total=False):
     memory_proposal: dict[str, Any]
     pending_proposal_id: str
     proposal_ack_text: str
+    guard_scope: str
+    guard_action: str
+    guard_failure_type: str
+    guard_reason: str
+    redirect_required: bool
+    content_findings: list[dict[str, Any]]
+    output_guard_action: str
+    output_guard_failure_type: str
+    output_guard_reason: str
 
 
 STATE_KEYS = frozenset(AgentState.__annotations__)

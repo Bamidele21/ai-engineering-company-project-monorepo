@@ -85,7 +85,7 @@ def test_empty_retrieval_takes_no_information_without_generation(monkeypatch):
     generate = make_generate()
     monkeypatch.setattr(nodes.rag_pipeline, "generate_answer", generate)
 
-    state = _invoke("What is the capital of France?")
+    state = _invoke("What is Nexova's policy on teleportation?")
 
     assert state["outcome"] == OUTCOME_NO_INFORMATION
     assert generate.calls == []
@@ -98,7 +98,7 @@ def test_retrieval_failure_ends_in_safe_error(monkeypatch):
 
     monkeypatch.setattr(nodes.rag_pipeline, "retrieve", boom)
 
-    state = _invoke("any question")
+    state = _invoke("What is Nexova's policy on lunar travel?")
 
     assert state["outcome"] == OUTCOME_ERROR
     assert state["failed_node"] == "retrieve_context"
@@ -113,7 +113,7 @@ def test_generation_failure_ends_in_safe_error(monkeypatch):
 
     monkeypatch.setattr(nodes.rag_pipeline, "generate_answer", boom)
 
-    state = _invoke("any question")
+    state = _invoke("What is Nexova's policy on lunar travel?")
 
     assert state["outcome"] == OUTCOME_ERROR
     assert state["failed_node"] == "generate_answer"
@@ -241,18 +241,21 @@ def test_incident_route_skips_rag_and_renders_status(monkeypatch):
     monkeypatch.setattr(nodes.rag_pipeline, "retrieve", forbidden)
     monkeypatch.setattr(nodes.rag_pipeline, "generate_answer", forbidden)
 
-    result = run_graph(build_graph(checkpointer=MemorySaver()), "status?")
+    result = run_graph(build_graph(checkpointer=MemorySaver()), "status of this incident?")
 
     nodes_run = _trace_nodes(result)
     assert "retrieve_context" not in nodes_run
     assert "generate_answer" not in nodes_run
     assert nodes_run == [
         "receive_question",
+        "guard_security",
         "resolve_pending",
+        "guard_input",
         "recall_memory",
         "classify_request",
         "lookup_incident",
         "render_incident",
+        "guard_output",
         "self_evaluate",
     ]
     assert result.outcome == OUTCOME_INCIDENT_FOUND
@@ -298,7 +301,10 @@ def test_both_route_runs_rag_before_incident_and_composes(monkeypatch):
         nodes.mcp_tools, "lookup_incident", lambda query: _found()
     )
 
-    result = run_graph(build_graph(checkpointer=MemorySaver()), "both?")
+    result = run_graph(
+        build_graph(checkpointer=MemorySaver()),
+        "What is the incident status and the minimum outsourcing contract?",
+    )
 
     nodes_run = _trace_nodes(result)
     assert nodes_run.index("retrieve_context") < nodes_run.index("lookup_incident")
@@ -320,7 +326,10 @@ def test_both_route_empty_retrieval_still_runs_incident(monkeypatch):
         nodes.mcp_tools, "lookup_incident", lambda query: _found()
     )
 
-    result = run_graph(build_graph(checkpointer=MemorySaver()), "both?")
+    result = run_graph(
+        build_graph(checkpointer=MemorySaver()),
+        "What is the incident status and the outsourcing contract?",
+    )
 
     nodes_run = _trace_nodes(result)
     assert "lookup_incident" in nodes_run
@@ -348,10 +357,13 @@ def test_clarify_route_runs_no_sources(monkeypatch):
 
     assert _trace_nodes(result) == [
         "receive_question",
+        "guard_security",
         "resolve_pending",
+        "guard_input",
         "recall_memory",
         "classify_request",
         "request_clarification",
+        "guard_output",
         "self_evaluate",
     ]
     assert result.outcome == OUTCOME_CLARIFICATION
@@ -367,7 +379,7 @@ def test_incident_timeout_never_fabricates_status(monkeypatch):
         lambda query: IncidentLookupResult(TOOL_TIMEOUT, error="deadline exceeded"),
     )
 
-    result = run_graph(build_graph(checkpointer=MemorySaver()), "status?")
+    result = run_graph(build_graph(checkpointer=MemorySaver()), "status of this incident?")
 
     assert result.outcome == OUTCOME_TOOL_FALLBACK
     assert result.trace["sources"] == ["incident"]
@@ -393,16 +405,22 @@ def test_inventory_only_skips_rag_and_incident(monkeypatch):
     monkeypatch.setattr(nodes.rag_pipeline, "generate_answer", forbidden)
     monkeypatch.setattr(nodes.mcp_tools, "lookup_incident", forbidden)
 
-    result = run_graph(build_graph(checkpointer=MemorySaver()), "stock?")
+    result = run_graph(
+        build_graph(checkpointer=MemorySaver()),
+        "Do we have stock of the Ergonomic mouse?",
+    )
 
     nodes_run = _trace_nodes(result)
     assert nodes_run == [
         "receive_question",
+        "guard_security",
         "resolve_pending",
+        "guard_input",
         "recall_memory",
         "classify_request",
         "lookup_inventory",
         "render_inventory",
+        "guard_output",
         "self_evaluate",
     ]
     assert result.trace["sources"] == ["inventory"]
@@ -427,7 +445,10 @@ def test_rag_inventory_runs_rag_before_inventory(monkeypatch):
         nodes.mcp_tools, "lookup_inventory", lambda query: _found_inventory()
     )
 
-    result = run_graph(build_graph(checkpointer=MemorySaver()), "policy + stock?")
+    result = run_graph(
+        build_graph(checkpointer=MemorySaver()),
+        "What is the minimum outsourcing contract and Ergonomic mouse stock?",
+    )
 
     nodes_run = _trace_nodes(result)
     assert nodes_run.index("retrieve_context") < nodes_run.index("lookup_inventory")
@@ -459,7 +480,10 @@ def test_incident_inventory_runs_both_tools_in_order(monkeypatch):
     monkeypatch.setattr(nodes.rag_pipeline, "retrieve", forbidden)
     monkeypatch.setattr(nodes.rag_pipeline, "generate_answer", forbidden)
 
-    result = run_graph(build_graph(checkpointer=MemorySaver()), "ticket + stock?")
+    result = run_graph(
+        build_graph(checkpointer=MemorySaver()),
+        "What is this incident status and Ergonomic mouse stock?",
+    )
 
     nodes_run = _trace_nodes(result)
     assert nodes_run.index("lookup_incident") < nodes_run.index("lookup_inventory")
@@ -495,7 +519,10 @@ def test_all_three_sources_run_in_order(monkeypatch):
         nodes.mcp_tools, "lookup_inventory", lambda query: _found_inventory()
     )
 
-    result = run_graph(build_graph(checkpointer=MemorySaver()), "all three?")
+    result = run_graph(
+        build_graph(checkpointer=MemorySaver()),
+        "What is the outsourcing contract, incident status, and Ergonomic mouse stock?",
+    )
 
     nodes_run = _trace_nodes(result)
     assert nodes_run.index("retrieve_context") < nodes_run.index("lookup_incident")
@@ -520,7 +547,10 @@ def test_inventory_timeout_single_uses_honest_fallback(monkeypatch):
         lambda query: InventoryLookupResult(INVENTORY_TIMEOUT, error="deadline"),
     )
 
-    result = run_graph(build_graph(checkpointer=MemorySaver()), "stock?")
+    result = run_graph(
+        build_graph(checkpointer=MemorySaver()),
+        "Do we have stock of the Ergonomic mouse?",
+    )
 
     assert result.outcome == OUTCOME_INVENTORY_FALLBACK
     assert result.trace["sources"] == ["inventory"]

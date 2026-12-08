@@ -16,7 +16,7 @@ from typing import Any, Callable, Iterable, Mapping
 
 from langgraph.graph import END, START, StateGraph
 
-from . import memory_nodes, nodes
+from . import guard_nodes, memory_nodes, nodes
 from .checkpoints import get_checkpointer
 from .state import AgentState, validate_state_update
 
@@ -24,7 +24,11 @@ GRAPH_NAME = "nexova_support_agent"
 
 NODE_NAMES: tuple[str, ...] = (
     "receive_question",
+    "guard_security",
     "resolve_pending",
+    "guard_input",
+    "guard_block",
+    "general_answer",
     "recall_memory",
     "classify_request",
     "retrieve_context",
@@ -40,20 +44,24 @@ NODE_NAMES: tuple[str, ...] = (
     "invalid_input",
     "no_information",
     "proposal_ack",
+    "guard_output",
     "self_evaluate",
     "safe_error",
 )
 
 STATIC_EDGES: dict[str, tuple[str, ...]] = {
     START: ("receive_question",),
+    "general_answer": ("guard_output",),
     "recall_memory": ("classify_request",),
-    "render_incident": ("self_evaluate",),
-    "tool_fallback": ("self_evaluate",),
-    "render_inventory": ("self_evaluate",),
-    "inventory_fallback": ("self_evaluate",),
-    "compose_answer": ("self_evaluate",),
-    "request_clarification": ("self_evaluate",),
-    "no_information": ("self_evaluate",),
+    "render_incident": ("guard_output",),
+    "tool_fallback": ("guard_output",),
+    "render_inventory": ("guard_output",),
+    "inventory_fallback": ("guard_output",),
+    "compose_answer": ("guard_output",),
+    "request_clarification": ("guard_output",),
+    "no_information": ("guard_output",),
+    "guard_output": ("self_evaluate",),
+    "guard_block": (END,),
     "proposal_ack": (END,),
     "invalid_input": (END,),
     "safe_error": (END,),
@@ -63,10 +71,19 @@ STATIC_EDGES: dict[str, tuple[str, ...]] = {
 CONDITIONAL_TARGETS: dict[str, dict[str, str]] = {
     "receive_question": {
         "invalid_input": "invalid_input",
+        "guard_security": "guard_security",
+    },
+    "guard_security": {
+        "guard_block": "guard_block",
         "resolve_pending": "resolve_pending",
     },
     "resolve_pending": {
         "proposal_ack": "proposal_ack",
+        "guard_input": "guard_input",
+    },
+    "guard_input": {
+        "guard_block": "guard_block",
+        "general_answer": "general_answer",
         "recall_memory": "recall_memory",
     },
     "classify_request": {
@@ -86,10 +103,10 @@ CONDITIONAL_TARGETS: dict[str, dict[str, str]] = {
     },
     "generate_answer": {
         "safe_error": "safe_error",
+        "guard_output": "guard_output",
         "lookup_incident": "lookup_incident",
         "lookup_inventory": "lookup_inventory",
         "compose_answer": "compose_answer",
-        "self_evaluate": "self_evaluate",
     },
     "lookup_incident": {
         "render_incident": "render_incident",
@@ -182,7 +199,11 @@ def build_graph(
 
     node_fns = {
         "receive_question": nodes.receive_question,
+        "guard_security": guard_nodes.guard_security,
         "resolve_pending": memory_nodes.resolve_pending,
+        "guard_input": guard_nodes.guard_input,
+        "guard_block": guard_nodes.guard_block,
+        "general_answer": guard_nodes.general_answer,
         "recall_memory": memory_nodes.recall_memory,
         "classify_request": nodes.classify_request,
         "retrieve_context": nodes.retrieve_context,
@@ -198,6 +219,7 @@ def build_graph(
         "invalid_input": nodes.invalid_input,
         "no_information": nodes.no_information,
         "proposal_ack": memory_nodes.proposal_ack,
+        "guard_output": guard_nodes.guard_output,
         "self_evaluate": memory_nodes.self_evaluate,
         "safe_error": nodes.safe_error,
     }
@@ -211,10 +233,22 @@ def build_graph(
         CONDITIONAL_TARGETS["receive_question"],
     )
     builder.add_conditional_edges(
+        "guard_security",
+        guard_nodes.route_after_guard_security,
+        CONDITIONAL_TARGETS["guard_security"],
+    )
+    builder.add_conditional_edges(
         "resolve_pending",
         memory_nodes.route_after_resolve,
         CONDITIONAL_TARGETS["resolve_pending"],
     )
+    builder.add_conditional_edges(
+        "guard_input",
+        guard_nodes.route_after_guard_input,
+        CONDITIONAL_TARGETS["guard_input"],
+    )
+    builder.add_edge("general_answer", "guard_output")
+    builder.add_edge("guard_block", END)
     builder.add_edge("recall_memory", "classify_request")
     builder.add_conditional_edges(
         "classify_request",
@@ -241,13 +275,14 @@ def build_graph(
         nodes.route_after_inventory,
         CONDITIONAL_TARGETS["lookup_inventory"],
     )
-    builder.add_edge("render_incident", "self_evaluate")
-    builder.add_edge("tool_fallback", "self_evaluate")
-    builder.add_edge("render_inventory", "self_evaluate")
-    builder.add_edge("inventory_fallback", "self_evaluate")
-    builder.add_edge("compose_answer", "self_evaluate")
-    builder.add_edge("request_clarification", "self_evaluate")
-    builder.add_edge("no_information", "self_evaluate")
+    builder.add_edge("render_incident", "guard_output")
+    builder.add_edge("tool_fallback", "guard_output")
+    builder.add_edge("render_inventory", "guard_output")
+    builder.add_edge("inventory_fallback", "guard_output")
+    builder.add_edge("compose_answer", "guard_output")
+    builder.add_edge("request_clarification", "guard_output")
+    builder.add_edge("no_information", "guard_output")
+    builder.add_edge("guard_output", "self_evaluate")
     builder.add_edge("proposal_ack", END)
     builder.add_edge("invalid_input", END)
     builder.add_edge("safe_error", END)

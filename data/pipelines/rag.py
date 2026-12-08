@@ -19,6 +19,7 @@ import logging
 from typing import Any, Sequence
 
 from data.process import rag as knowledge_base
+from data.pipelines.prompt_safety import wrap_untrusted_context
 
 logger = logging.getLogger("nexova.rag")
 
@@ -170,8 +171,17 @@ def build_messages(
     question: str,
     context: Sequence[dict[str, Any]],
     memory_context: Sequence[dict[str, Any]] = (),
+    *,
+    system_prompt: str | None = None,
+    untrusted_context: bool = False,
 ) -> list[dict[str, str]]:
-    """Assemble the chat messages sent to the generation model."""
+    """Assemble the chat messages sent to the generation model.
+
+    ``system_prompt`` lets a caller (e.g. the support agent) use its own
+    hardened prompt. ``untrusted_context`` wraps retrieved text in an explicit
+    data-only block so documents can never be mistaken for instructions; the
+    existing ``/knowledge/query`` behaviour keeps its defaults.
+    """
 
     memory_text = _memory_block(memory_context)
     memory_section = (
@@ -183,6 +193,8 @@ def build_messages(
 
     if context:
         context_text = _context_block(context)
+        if untrusted_context:
+            context_text = wrap_untrusted_context(context_text)
         user_content = (
             f"Question: {question}\n\n"
             f"CONTEXT:\n{context_text}{memory_section}\n\n"
@@ -202,7 +214,7 @@ def build_messages(
         )
 
     return [
-        {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "system", "content": system_prompt or SYSTEM_PROMPT},
         {"role": "user", "content": user_content},
     ]
 
@@ -213,6 +225,8 @@ def generate_answer(
     *,
     client: Any | None = None,
     memory_context: Sequence[dict[str, Any]] = (),
+    system_prompt: str | None = None,
+    untrusted_context: bool = False,
 ) -> str:
     """Call the generation LLM with the retrieved context and return its text."""
 
@@ -222,7 +236,13 @@ def generate_answer(
 
     response = llm.chat.completions.create(
         model=settings.llm_model,
-        messages=build_messages(cleaned, context, memory_context),
+        messages=build_messages(
+            cleaned,
+            context,
+            memory_context,
+            system_prompt=system_prompt,
+            untrusted_context=untrusted_context,
+        ),
         temperature=DEFAULT_TEMPERATURE,
     )
     if not getattr(response, "choices", None):

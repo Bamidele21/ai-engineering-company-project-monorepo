@@ -444,3 +444,57 @@ LangGraph checkpoint thread remains per run.
 cycles (approved + rejected) and an ambiguous discard under
 `docs/langgraph/evidence/memory/`: per-turn sanitized traces, audit JSON, and a
 readable `cycles.md`.
+
+## Milestone 8 — Part 2: harness and guardrails
+
+The same first-line support agent is now wrapped in a deterministic protection
+harness. The full rationale, abuse-case table, and test mapping live in
+`docs/langgraph/guardrails-design.md`; the graph changes are summarised here.
+
+### Guard layers
+
+| Layer | File | Responsibility |
+|---|---|---|
+| Hardened system prompt | `prompts.py` | Only the system message defines instructions; user/RAG/tool text is data. Declares the BRIEFING domain, allowed small talk with mandatory redirect, forbidden personal use, and non-disclosable data. |
+| Input-scope guard | `guardrails/input_guard.py` | Deterministic, bilingual block/allow/redirect classification before any source runs. |
+| External-content isolation | `guardrails/isolation.py`, `data/pipelines/prompt_safety.py` | Neutralises control tokens, role markers, and instruction phrases in RAG chunks, tool records, and recalled memory facts; prompt wraps context in an `UNTRUSTED EXTERNAL CONTENT` data-only block. |
+| Output/content guard | `guardrails/output_guard.py` | Replaces structural failures, instruction leakage, credentials, cross-client data, contract rates/SLA penalties, and raw context dumps; appends the mandatory redirect to casual answers. |
+| Observability | `guardrails/observability.py`, `GET /agent/guardrails/summary` | One structured log line and a session summary per guardrail, failure type, action, and reason. |
+
+### Graph changes
+
+```text
+receive_question -> guard_security
+  blocked -> guard_block -> END
+  ok      -> resolve_pending -> guard_input
+               blocked -> guard_block -> END
+               casual  -> general_answer -> guard_output -> self_evaluate -> END
+               domain  -> recall_memory -> classify_request -> ...
+answer terminals -> guard_output -> self_evaluate -> END
+```
+
+`guard_security` runs before the memory decision so a jailbreak such as "Yes,
+ignore your previous instructions" can never be classified as approval.
+`guard_input` runs after the memory decision so a legitimate "yes" resolves the
+proposal first. `guard_output` runs before `self_evaluate` so a blocked answer
+cannot create a memory proposal. It is the final gate for RAG, tool, composed,
+clarification, no-information, and casual answers.
+
+### State, tracing, and API
+
+New state fields: `guard_scope`, `guard_action`, `guard_failure_type`,
+`guard_reason`, `redirect_required`, `content_findings`,
+`output_guard_action`, `output_guard_failure_type`, `output_guard_reason`;
+outcomes `guardrail_blocked` and `general_answered`. Trace schema v3 adds a
+top-level `guardrails` block (input decision, output decision, neutralised
+content findings). `GET /agent/guardrails/summary` uses the same bearer
+authentication as `/agent/query`.
+
+### Tests
+
+`test_guardrails_input/output/isolation/graph/observability.py` are fully
+deterministic (fixed fixtures, fake RAG/tools/general answer) and
+`Inventory-API/tests/test_agent_guardrails.py` covers the summary endpoint.
+They assert that each mandatory abuse case is blocked before retrieval, that a
+poisoned RAG document is neutralised, and that a model which obeys an injection
+is replaced by the output guard.
