@@ -25,18 +25,23 @@ os.environ["AGENT_ROUTING_LLM_DISABLED"] = "1"
 # Memory is hermetic: in-process store, no self-eval model calls.
 os.environ["MEMORY_BACKEND"] = "memory"
 os.environ["AGENT_MEMORY_LLM_DISABLED"] = "1"
+# General/casual answers use the deterministic fallback; no live model calls.
+os.environ["AGENT_GENERAL_LLM_DISABLED"] = "1"
 
 
 @pytest.fixture(autouse=True)
 def _reset_graph_cache():
     from services.support_agent.checkpoints import close_checkpointer
     from services.support_agent.graph import reset_compiled_graph
+    from services.support_agent.guardrails.observability import reset_guardrails
     from services.support_agent.memory.store import reset_memory_store
 
     reset_compiled_graph()
     close_checkpointer()
     reset_memory_store()
+    reset_guardrails()
     yield
     reset_compiled_graph()
     close_checkpointer()
     reset_memory_store()
+    reset_guardrails()

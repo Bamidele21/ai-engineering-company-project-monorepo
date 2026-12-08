@@ -47,7 +47,10 @@ _SPRINT1_SCENARIOS: tuple[tuple[str, str], ...] = (
     ),
     (
         "e3_no_knowledge.json",
-        "What is the capital of France?",
+        # A domain question the corpus cannot answer. General trivia now takes
+        # the guarded casual path (brief answer + redirect), so it is not a
+        # valid "no knowledge" fixture under the Part 2 harness.
+        "What is Nexova's policy on teleportation?",
     ),
     (
         "e4_invalid_input.json",

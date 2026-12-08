@@ -6,6 +6,12 @@ import logging
 import time
 from typing import Any
 
+from .guardrails import isolation, observability
+from .guardrails.models import (
+    ACTION_SANITIZE,
+    FAILURE_SECURITY,
+    GUARDRAIL_EXTERNAL,
+)
 from .memory import confirmation, guard, self_eval
 from .memory.consolidation import fingerprint_for
 from .memory.models import (
@@ -29,7 +35,13 @@ from .memory.store import (
     default_pending_ttl_seconds,
     get_memory_store,
 )
-from .state import OUTCOME_ERROR, OUTCOME_INVALID_INPUT, OUTCOME_MEMORY_ACK
+from .state import (
+    OUTCOME_ERROR,
+    OUTCOME_GENERAL_ANSWERED,
+    OUTCOME_GUARDRAIL_BLOCKED,
+    OUTCOME_INVALID_INPUT,
+    OUTCOME_MEMORY_ACK,
+)
 
 logger = logging.getLogger("nexova.agent.memory")
 
@@ -253,11 +265,16 @@ def resolve_pending(state: dict[str, Any]) -> dict[str, Any]:
 def route_after_resolve(state: dict[str, Any]) -> str:
     if state.get("proposal_ack_text"):
         return "proposal_ack"
-    return "recall_memory"
+    return "guard_input"
 
 
 def recall_memory(state: dict[str, Any]) -> dict[str, Any]:
-    """Load approved facts relevant to the current question (best effort)."""
+    """Load approved facts relevant to the current question (best effort).
+
+    Approved facts are still text: an instruction-like marker inside a stored
+    fact is neutralised before it can reach the generation prompt, so a
+    poisoned memory cannot become a system instruction.
+    """
 
     question = str(state.get("question") or "")
     try:
@@ -265,7 +282,34 @@ def recall_memory(state: dict[str, Any]) -> dict[str, Any]:
     except Exception as error:  # noqa: BLE001 - recall must not break a turn
         logger.warning("memory: recall failed: %s", error)
         facts = []
-    return {"memory_context": [fact.to_context() for fact in facts]}
+
+    context: list[dict[str, Any]] = []
+    findings: list[Any] = []
+    for index, fact in enumerate(facts):
+        item = fact.to_context()
+        sanitized = isolation.sanitize_text(
+            str(item.get("text") or ""), location=f"memory[{index}].text"
+        )
+        item["text"] = sanitized.text
+        findings.extend(sanitized.findings)
+        context.append(item)
+
+    for finding in findings:
+        observability.record_event(
+            guardrail=GUARDRAIL_EXTERNAL,
+            failure_type=FAILURE_SECURITY,
+            action=ACTION_SANITIZE,
+            reason=finding.rule,
+            run_id=str(state.get("run_id") or ""),
+            conversation_id=str(state.get("conversation_id") or ""),
+        )
+
+    update: dict[str, Any] = {"memory_context": context}
+    if findings:
+        update["content_findings"] = [
+            finding.to_trace() for finding in findings
+        ]
+    return update
 
 
 def self_evaluate(state: dict[str, Any]) -> dict[str, Any]:
@@ -278,6 +322,8 @@ def self_evaluate(state: dict[str, Any]) -> dict[str, Any]:
         OUTCOME_ERROR,
         OUTCOME_INVALID_INPUT,
         OUTCOME_MEMORY_ACK,
+        OUTCOME_GENERAL_ANSWERED,
+        OUTCOME_GUARDRAIL_BLOCKED,
     }:
         return {}
 

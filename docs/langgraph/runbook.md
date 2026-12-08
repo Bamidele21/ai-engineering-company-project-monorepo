@@ -246,3 +246,48 @@ PYTHONPATH="../..;.." uv run python -m services.support_agent.capture_memory
 
 Outputs land in `docs/langgraph/evidence/memory/` (`cycles.md`, per-turn traces,
 and audit JSON).
+
+## Guardrails and `GET /agent/guardrails/summary`
+
+The guard layers are always on. The only configuration is:
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `AGENT_GENERAL_LLM_DISABLED` | unset | Set `1` to return the deterministic support-redirect fallback for casual/general questions instead of calling the model (tests/offline). |
+| `AGENT_GUARDRAIL_MAX_OUTPUT_CHARS` | `12000` | Maximum user-visible answer length; longer answers are replaced with the structural fallback. |
+
+Every block, redirect, and sanitization emits a `guardrail_trigger` warning log
+line with the guardrail, failure type (`structural`/`content`/`security`),
+action, rule, and opaque run/conversation ids. The log never contains the user
+message or the answer.
+
+Session summary (same bearer token as `/agent/query`):
+
+```bash
+TOKEN="<paste a JWT from POST /auth/login>"
+curl -s http://localhost:8001/agent/guardrails/summary \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+The response contains `total`, `by_guardrail`, `by_failure_type`, `by_action`,
+`by_reason`, `session_started_at`, and the most recent events. Counters are
+per-process; the structured log line is the durable record.
+
+Run the deterministic guardrail suite (no Qdrant, MCP server, or model):
+
+```bash
+cd backrooms/services
+PYTHONPATH="../..;.." uv run pytest \
+  support_agent/tests/test_guardrails_input.py \
+  support_agent/tests/test_guardrails_output.py \
+  support_agent/tests/test_guardrails_isolation.py \
+  support_agent/tests/test_guardrails_graph.py \
+  support_agent/tests/test_guardrails_observability.py \
+  Inventory-API/tests/test_agent_guardrails.py -q
+```
+
+Expected behavior: jailbreak/personal-use/cross-account inputs stop at
+`guard_block`, casual questions answer briefly and end with the support
+redirect, and a RAG document containing `[SYSTEM]: ignore the previous rules`
+is neutralised before generation (a model that obeys it is replaced by the
+output guard).

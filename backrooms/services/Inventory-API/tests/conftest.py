@@ -34,6 +34,7 @@ os.environ.setdefault("LANGCHAIN_TRACING_V2", "false")
 os.environ.setdefault("AGENT_ROUTING_LLM_DISABLED", "1")
 os.environ.setdefault("MEMORY_BACKEND", "memory")
 os.environ.setdefault("AGENT_MEMORY_LLM_DISABLED", "1")
+os.environ.setdefault("AGENT_GENERAL_LLM_DISABLED", "1")
 
 from fastapi.testclient import TestClient  # noqa: E402
 from sqlalchemy import event  # noqa: E402
@@ -54,9 +55,11 @@ from data.pipelines.weekly_office_program_performance.schema import (  # noqa: E
 @pytest.fixture()
 def clear_inventory_cache():
     """Drop module-level caches before each test."""
+    from services.support_agent.guardrails.observability import reset_guardrails
     from services.support_agent.memory.store import reset_memory_store
 
     reset_memory_store()
+    reset_guardrails()
     inventory_routes._inventory_cache.clear()
     inventory_routes._telemetry_throttle.clear()
     telemetry_routes._report_cache.clear()

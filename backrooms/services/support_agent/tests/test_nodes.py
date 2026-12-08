@@ -24,7 +24,7 @@ def test_receive_question_trims_valid_input():
         "question": "How much is training?",
         "outcome": OUTCOME_RECEIVED,
     }
-    assert nodes.route_after_receive(update) == "resolve_pending"
+    assert nodes.route_after_receive(update) == "guard_security"
 
 
 @pytest.mark.parametrize("blank", ["", "   ", None])
@@ -83,7 +83,7 @@ def test_generate_answer_receives_exact_retrieved_context(monkeypatch):
     assert question == "training price?"
     assert received is not state["context"]
     assert received == PRICING_CONTEXT
-    assert nodes.route_after_generate(update) == "self_evaluate"
+    assert nodes.route_after_generate(update) == "guard_output"
 
 
 def test_generate_answer_maps_failure(monkeypatch):

@@ -99,7 +99,7 @@ def test_e3_no_knowledge_skips_generation_and_refuses():
 
     assert trace["outcome"] == "no_information"
     assert "generate_answer" not in nodes
-    assert nodes[-1] == "no_information"
+    assert "no_information" in nodes
 
     answer = _ascii(trace["answer"])
     assert any(
@@ -199,7 +199,9 @@ def test_e9_clarification_never_fabricates_identifier_or_status():
     nodes = _nodes(trace)
 
     assert trace["outcome"] == "clarification"
-    assert nodes == ["receive_question", "classify_request", "request_clarification"]
+    assert "classify_request" in nodes
+    assert "request_clarification" in nodes
+    assert nodes.index("classify_request") < nodes.index("request_clarification")
     assert trace["sources"] == []
     assert "lookup_incident" not in nodes
 
@@ -231,7 +233,7 @@ def test_e9_clarification_never_fabricates_identifier_or_status():
 def test_every_trace_fixture_has_a_valid_schema(filename):
     trace = _load(filename)
 
-    assert trace["trace_version"] in (1, 2)
+    assert trace["trace_version"] in (1, 2, 3)
     assert trace["run_id"]
     assert trace["thread_id"]
     assert trace["outcome"]
