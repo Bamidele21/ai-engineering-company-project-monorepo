@@ -35,6 +35,7 @@ from schemas import HealthResponse
 from services.incidents.router import router as incidents_router
 from services.knowledge.router import router as knowledge_router
 from services.reporting.router import router as reporting_router
+from services.rfp.router import router as rfp_router
 from services.support_agent.checkpoints import close_checkpointer
 from services.support_agent.graph import (
 	get_compiled_graph,
@@ -90,6 +91,7 @@ app.include_router(telemetry_router)
 app.include_router(reporting_router)
 app.include_router(knowledge_router)
 app.include_router(incidents_router)
+app.include_router(rfp_router)
 app.include_router(agent_router)
 
 

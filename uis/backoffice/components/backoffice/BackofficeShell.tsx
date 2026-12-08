@@ -24,6 +24,7 @@ const NAV_ITEMS: NavItem[] = [
   { href: "/reporting", label: "Reporting", icon: "06", match: "/reporting" },
   { href: "/knowledge", label: "Knowledge base", icon: "07", match: "/knowledge" },
   { href: "/assistant", label: "Support assistant", icon: "08", match: "/assistant" },
+  { href: "/rfp", label: "RFP intake", icon: "09", match: "/rfp" },
 ];
 
 function isActive(pathname: string, match: string): boolean {

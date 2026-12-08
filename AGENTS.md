@@ -46,3 +46,31 @@ At session start, agents must also read:
 1. `.agents/rules/context-and-change-control.md`
 2. `.agents/rules/test-coverage.md`
 3. `.agents/skills/nexova-milestone-audit/SKILL.md`
+
+## 6) Required UI skill discovery for `uis/**` work
+
+Before analysis or code changes under `uis/**`, every agent must inspect the
+`.agents/skills/` folder and read the `SKILL.md` of each skill relevant to the
+task. Skills are mandatory guidance, not optional background reading.
+
+Use this mapping to select them:
+
+| Work under `uis/**` | Required/relevant skill(s) |
+|---|---|
+| New screens, visual direction, layout, typography, color | `frontend-design` |
+| Repeated layouts, shared shells, list/detail patterns, component extraction | `reusable-ui-components` |
+| Forms, interactive controls, keyboard/screen-reader behavior, WCAG checks | `accessibility` |
+| React/Next.js components, pages, data fetching, bundle or rendering changes | `vercel-react-best-practices` |
+| Loading speed, LCP/INP/CLS, layout shifts, performance audits | `core-web-vitals`, `performance` |
+| Public pages, metadata, crawlability, indexing, SEO | `seo-audit` |
+| Agent/assistant chat surfaces (status, streaming, approvals, composer) | `agent-chat-ui` |
+| Milestone/folder readiness audits | `nexova-milestone-audit` |
+
+Rules:
+1. Read the selected `SKILL.md` and any references it explicitly requires
+   before editing.
+2. Apply the skill's acceptance criteria to the change; do not substitute a
+   generic template.
+3. If no skill applies, state why in the `memory-bank/progress.md` entry.
+4. Record which skills were applied in the same `memory-bank/progress.md` entry.
+5. Skill guidance never authorizes modifying a protected path from section 3.

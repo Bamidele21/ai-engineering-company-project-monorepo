@@ -80,10 +80,13 @@ services:
       AGENT_MEMORY_FACT_TTL_SECONDS: ${AGENT_MEMORY_FACT_TTL_SECONDS:-7776000}
       AGENT_MEMORY_PENDING_TTL_SECONDS: ${AGENT_MEMORY_PENDING_TTL_SECONDS:-86400}
       AGENT_MEMORY_MAX_PER_LINE: ${AGENT_MEMORY_MAX_PER_LINE:-50}
+      # RFP intake writes uploaded PDFs under data/raw; the worker reads them.
+      RFP_RAW_DIR: /app/data/raw
     volumes:
       - ./backrooms/services:/app/backrooms/services
       # The reporting router imports data.pipelines from the repository root.
-      - ./data:/app/data:ro
+      # Writable because RFP intake stages uploaded PDFs under data/raw.
+      - ./data:/app/data
       # Shared validation rules imported by services.incidents.
       - ./packages:/app/packages:ro
     # Same image, different app entrypoint and port.
@@ -283,11 +286,15 @@ services:
       REDIS_URL: redis://redis:6379/0
       # Staged CSVs are shared with the analyzer API via a bind mount.
       ANALYZER_UPLOAD_DIR: /app/uploads
+      # RFP intake: the API writes PDFs here, the worker reads them.
+      RFP_RAW_DIR: /app/data/raw
       PYTHONPATH: /app/backrooms:/app
     volumes:
       - ./backrooms/services:/app/backrooms/services
       # The analyzer task imports scripts.CSV_analyzer from the repo root.
       - ./scripts:/app/scripts:ro
+      # RFP intake shares the raw uploads and pipeline code with the API.
+      - ./data:/app/data
       # Shared staging area: the API writes, the worker reads.
       - ./backrooms/services/APIs/uploads:/app/uploads
     depends_on:
