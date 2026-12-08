@@ -219,3 +219,73 @@ def test_topology_validator_rejects_unknown_destinations():
 
 def test_catalog_has_exactly_the_briefing_departments():
     assert DEPARTMENT_IDS == ("seleccion", "capacitacion", "soporte")
+
+
+def test_valid_rfp_callback_fires_once_before_department_workers():
+    from data.pipelines.rfp_intake.flow import run_pipeline
+
+    llm = FakeLLM()
+    notifications: list[dict] = []
+    workers_running_at_callback: list[int] = []
+
+    def on_valid_rfp(result: dict) -> None:
+        notifications.append(result)
+        workers_running_at_callback.append(
+            sum(
+                call["purpose"].startswith("department_worker:")
+                for call in llm.calls
+            )
+        )
+
+    result = run_pipeline(MARKDOWN, llm=llm, on_valid_rfp=on_valid_rfp)
+
+    assert result["is_rfp"] is True
+    assert len(notifications) == 1
+    assert workers_running_at_callback == [0]
+    assert notifications[0]["metadata"]["departments_needed"] == [
+        "seleccion",
+        "capacitacion",
+    ]
+    assert notifications[0]["metadata"]["client_name"] == "Vantex Retail Group"
+    assert notifications[0]["routing_plan"]["departments"]
+
+
+def test_discard_path_never_notifies():
+    from data.pipelines.rfp_intake.flow import run_pipeline
+
+    notifications: list[dict] = []
+    result = run_pipeline(
+        MARKDOWN,
+        llm=FakeLLM(discard=True),
+        on_valid_rfp=notifications.append,
+    )
+
+    assert result["is_rfp"] is False
+    assert notifications == []
+
+
+def test_zero_department_rfp_still_notifies_once():
+    from data.pipelines.rfp_intake.flow import run_pipeline
+
+    notifications: list[dict] = []
+    run_pipeline(
+        LEGAL_MARKDOWN,
+        llm=FakeLLM(zero_departments=True),
+        on_valid_rfp=notifications.append,
+    )
+
+    assert len(notifications) == 1
+    assert notifications[0]["metadata"]["departments_needed"] == []
+
+
+def test_failing_notification_callback_does_not_fail_intake():
+    from data.pipelines.rfp_intake.flow import run_pipeline
+
+    def explode(_result: dict) -> None:
+        raise RuntimeError("notification bus unavailable")
+
+    result = run_pipeline(MARKDOWN, llm=FakeLLM(), on_valid_rfp=explode)
+
+    assert result["is_rfp"] is True
+    assert result["sections"]
+    assert result["synthesis"]["what_to_ask"]

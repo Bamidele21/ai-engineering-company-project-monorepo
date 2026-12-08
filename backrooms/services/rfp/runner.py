@@ -29,6 +29,7 @@ from data.pipelines.rfp_approval.settings import (
     approval_auto_start,
     max_runner_attempts as approval_max_runner_attempts,
 )
+from services.realtime.events import publish_rfp_ticket_created
 from services.rfp import service, storage
 from services.rfp.checkpointer import get_checkpointer
 from services.rfp.db import session_scope
@@ -77,6 +78,26 @@ def run_intake(ticket_id: str) -> dict[str, Any]:
             return _skip(ticket, str(ticket_uuid))
         pdf_path = resolve_stored_path(ticket.raw_pdf_path)
         rfp_id = ticket.rfp_id
+        created_at = ticket.created_at
+
+    def _notify_valid_rfp(payload: dict[str, Any]) -> None:
+        """Best-effort realtime notification once the RFP is accepted."""
+
+        metadata = dict(payload.get("metadata") or {})
+        services = metadata.get("services_requested") or []
+        if isinstance(services, str):
+            services = [services]
+        client_name = metadata.get("client_name")
+        client_hq = metadata.get("client_hq")
+        publish_rfp_ticket_created(
+            ticket_id=str(ticket_uuid),
+            rfp_id=rfp_id,
+            client_name=client_name if isinstance(client_name, str) else None,
+            client_hq=client_hq if isinstance(client_hq, str) else None,
+            services_requested=[str(item) for item in services],
+            status=ANALYZING,
+            created_at=created_at,
+        )
 
     try:
         markdown = convert_pdf_to_markdown(pdf_path)
@@ -95,6 +116,7 @@ def run_intake(ticket_id: str) -> dict[str, Any]:
             markdown,
             ticket_id=str(ticket_uuid),
             rfp_id=rfp_id,
+            on_valid_rfp=_notify_valid_rfp,
         )
 
         if not result["is_rfp"]:

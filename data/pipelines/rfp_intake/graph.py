@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections import defaultdict
 from functools import wraps
 from typing import Any, Callable, Iterable, Mapping
@@ -13,6 +14,8 @@ from data.pipelines.rfp_intake.llm import get_llm
 from data.pipelines.rfp_intake.state import IntakeState, validate_state_update
 
 GRAPH_NAME = "nexova_rfp_intake"
+
+logger = logging.getLogger("nexova.rfp.intake.graph")
 
 NODE_NAMES: tuple[str, ...] = (
     "classify",
@@ -103,11 +106,52 @@ def checked_node(
     return wrapper
 
 
-def build_graph(llm: Any | None = None) -> Any:
-    """Build and compile the DB-free intake graph (no checkpointer)."""
+def _with_valid_rfp_notification(
+    orchestrate: Callable[[dict[str, Any]], dict[str, Any]],
+    on_valid_rfp: Callable[[dict[str, Any]], None],
+) -> Callable[[dict[str, Any]], dict[str, Any]]:
+    """Wrap ``orchestrate`` so a valid RFP is announced before the workers run.
+
+    The callback is best-effort: a notification outage must never fail intake,
+    so every exception is logged and swallowed.
+    """
+
+    @wraps(orchestrate)
+    def wrapper(state: dict[str, Any]) -> dict[str, Any]:
+        update = orchestrate(state)
+        try:
+            on_valid_rfp(
+                {
+                    "classification": dict(state.get("classification") or {}),
+                    "metadata": dict(update.get("metadata") or {}),
+                    "routing_plan": dict(update.get("routing_plan") or {}),
+                }
+            )
+        except Exception:  # noqa: BLE001 - notifications are best-effort
+            logger.exception("Realtime RFP notification callback failed")
+        return update
+
+    return wrapper
+
+
+def build_graph(
+    llm: Any | None = None,
+    on_valid_rfp: Callable[[dict[str, Any]], None] | None = None,
+) -> Any:
+    """Build and compile the DB-free intake graph (no checkpointer).
+
+    When ``on_valid_rfp`` is provided, it fires once after classification and
+    metadata extraction (``orchestrate``), before the department workers fan
+    out. The callback receives classification, metadata (including
+    ``departments_needed``) and the routing plan.
+    """
 
     validate_topology(NODE_NAMES, CONDITIONAL_TARGETS, STATIC_EDGES)
     node_fns = nodes.make_nodes(llm if llm is not None else get_llm())
+    if on_valid_rfp is not None:
+        node_fns["orchestrate"] = _with_valid_rfp_notification(
+            node_fns["orchestrate"], on_valid_rfp
+        )
 
     builder = StateGraph(IntakeState)
     for name in NODE_NAMES:

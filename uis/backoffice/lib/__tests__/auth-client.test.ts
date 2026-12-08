@@ -109,4 +109,17 @@ describe("authorizedFetch telemetry correlation", () => {
     await flushTelemetry("manual");
     expect(telemetryBatch(2)).toHaveLength(1);
   });
+
+  it("rethrows an abort without emitting network-failure telemetry", async () => {
+    const abortError = Object.assign(new Error("cancelled"), {
+      name: "AbortError",
+    });
+    fetchMock.mockRejectedValueOnce(abortError);
+
+    await expect(
+      authorizedFetch("http://localhost:8001/events")
+    ).rejects.toBe(abortError);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
 });

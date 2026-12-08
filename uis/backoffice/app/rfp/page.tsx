@@ -3,13 +3,16 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BackofficeShell } from "@/components/backoffice/BackofficeShell";
+import { RfpRealtimeNotice } from "@/components/rfp/RfpRealtimeNotice";
 import { RfpTicketDetail } from "@/components/rfp/RfpTicketDetail";
 import { RfpTicketList } from "@/components/rfp/RfpTicketList";
 import { RfpUploadForm } from "@/components/rfp/RfpUploadForm";
+import { useRealtimeEvents } from "@/hooks/useRealtimeEvents";
 import {
   isTicketSettled,
   listRfpTickets,
   pollRfpTicket,
+  rfpEventsUrl,
   startRfpApproval,
   submitRfpApproval,
   triggerRfpResponse,
@@ -18,6 +21,41 @@ import {
   type RfpTicketDetail as RfpTicketDetailData,
   type RfpTicketSummary,
 } from "@/lib/rfp";
+import {
+  mergeRfpTicketEvent,
+  mergeServerTickets,
+  parseReplayGap,
+  parseRfpTicketCreated,
+  type RealtimeStatus,
+  type RfpTicketCreatedEvent,
+  type SseFrame,
+} from "@/lib/realtime";
+
+function realtimeStatusLabel(status: RealtimeStatus): string {
+  switch (status) {
+    case "live":
+      return "Live updates on";
+    case "reconnecting":
+      return "Reconnecting…";
+    case "stopped":
+      return "Live updates paused";
+    default:
+      return "Connecting…";
+  }
+}
+
+function shellConnectionLabel(status: RealtimeStatus): string {
+  switch (status) {
+    case "live":
+      return "Live updates connected";
+    case "reconnecting":
+      return "Reconnecting to live updates…";
+    case "stopped":
+      return "Live updates paused";
+    default:
+      return "Connecting to live updates…";
+  }
+}
 
 export default function RfpPage() {
   const [tickets, setTickets] = useState<RfpTicketSummary[]>([]);
@@ -32,23 +70,117 @@ export default function RfpPage() {
   const [approvalError, setApprovalError] = useState("");
   const [approvalPending, setApprovalPending] = useState(false);
   const [refreshToken, setRefreshToken] = useState(0);
+  const [liveNotice, setLiveNotice] = useState<RfpTicketCreatedEvent | null>(null);
+  const [recoveredNotice, setRecoveredNotice] = useState(false);
+  const [liveTicketIds, setLiveTicketIds] = useState<ReadonlySet<string>>(
+    () => new Set()
+  );
   const pollGeneration = useRef(0);
+  const listReadyRef = useRef(false);
+  const pendingEventsRef = useRef<RfpTicketCreatedEvent[]>([]);
+  const knownTicketIdsRef = useRef<Set<string>>(new Set());
+  const lastReplayGapAtRef = useRef(0);
 
   const loadTickets = useCallback(async () => {
     setListLoading(true);
     setListError("");
     try {
-      setTickets(await listRfpTickets());
+      const fetched = await listRfpTickets();
+      fetched.forEach((ticket) =>
+        knownTicketIdsRef.current.add(ticket.ticket_id)
+      );
+      const serverStatuses = new Map(
+        fetched.map((ticket) => [ticket.ticket_id, ticket.status])
+      );
+      setLiveTicketIds((current) => {
+        if (current.size === 0) {
+          return current;
+        }
+        const next = new Set<string>();
+        for (const ticketId of current) {
+          const status = serverStatuses.get(ticketId);
+          if (status === undefined || status === "analyzing") {
+            next.add(ticketId);
+          }
+        }
+        return next.size === current.size ? current : next;
+      });
+      const pending = pendingEventsRef.current;
+      pendingEventsRef.current = [];
+      setTickets((current) => {
+        let next = mergeServerTickets(fetched, current);
+        for (const event of pending) {
+          next = mergeRfpTicketEvent(next, event).tickets;
+        }
+        return next;
+      });
     } catch (requestError) {
       setListError(
         requestError instanceof Error
           ? requestError.message
           : "The RFP tickets could not be loaded."
       );
+      const pending = pendingEventsRef.current;
+      pendingEventsRef.current = [];
+      if (pending.length > 0) {
+        setTickets((current) => {
+          let next = current;
+          for (const event of pending) {
+            next = mergeRfpTicketEvent(next, event).tickets;
+          }
+          return next;
+        });
+      }
     } finally {
+      listReadyRef.current = true;
       setListLoading(false);
     }
   }, []);
+
+  const handleRealtimeFrame = useCallback(
+    (frame: SseFrame) => {
+      if (parseReplayGap(frame)) {
+        const now = Date.now();
+        if (now - lastReplayGapAtRef.current > 5_000) {
+          lastReplayGapAtRef.current = now;
+          setRecoveredNotice(true);
+          void loadTickets();
+        }
+        return;
+      }
+
+      const event = parseRfpTicketCreated(frame);
+      if (!event) {
+        return;
+      }
+
+      const isNew = !knownTicketIdsRef.current.has(event.ticket_id);
+      knownTicketIdsRef.current.add(event.ticket_id);
+      if (isNew) {
+        setLiveNotice(event);
+        setLiveTicketIds((current) => {
+          if (current.has(event.ticket_id)) {
+            return current;
+          }
+          const next = new Set(current);
+          next.add(event.ticket_id);
+          return next;
+        });
+      }
+
+      if (!listReadyRef.current) {
+        pendingEventsRef.current.push(event);
+        return;
+      }
+      setTickets((current) => mergeRfpTicketEvent(current, event).tickets);
+    },
+    [loadTickets]
+  );
+
+  const realtimeStatus = useRealtimeEvents({
+    url: rfpEventsUrl(),
+    onFrame: handleRealtimeFrame,
+  });
 
   useEffect(() => {
     void loadTickets();
@@ -107,7 +239,19 @@ export default function RfpPage() {
   }, [selectedId, refreshToken, loadTickets]);
 
   const refresh = useCallback(() => {
+    setLiveTicketIds(new Set());
     setRefreshToken((current) => current + 1);
+  }, []);
+
+  const dismissRealtimeNotice = useCallback(() => {
+    setLiveNotice(null);
+    setRecoveredNotice(false);
+  }, []);
+
+  const viewRealtimeTicket = useCallback((ticketId: string) => {
+    setLiveNotice(null);
+    setRecoveredNotice(false);
+    setSelectedId(ticketId);
   }, []);
 
   const handleUploaded = (accepted: RfpAccepted) => {
@@ -195,7 +339,7 @@ export default function RfpPage() {
       eyebrow="Sales operations / Nexova"
       title="RFP intake"
       initials="RF"
-      connectedLabel="Inventory API connected locally"
+      connectedLabel={shellConnectionLabel(realtimeStatus)}
       pageClassName="rfp-page"
     >
       <section className="rfp-hero" id="overview">
@@ -215,6 +359,13 @@ export default function RfpPage() {
         </b>
       </section>
 
+      <RfpRealtimeNotice
+        notice={liveNotice}
+        recovered={recoveredNotice && !liveNotice}
+        onDismiss={dismissRealtimeNotice}
+        onView={viewRealtimeTicket}
+      />
+
       <RfpUploadForm onUploaded={handleUploaded} />
 
       <div className="rfp-workspace">
@@ -223,6 +374,8 @@ export default function RfpPage() {
           selectedId={selectedId}
           isLoading={listLoading}
           error={listError}
+          liveTicketIds={liveTicketIds}
+          realtimeLabel={realtimeStatusLabel(realtimeStatus)}
           onSelect={handleSelect}
           onRefresh={refresh}
         />
