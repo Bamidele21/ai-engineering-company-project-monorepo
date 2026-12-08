@@ -419,8 +419,12 @@ a { color: inherit; text-decoration: none; }
 .rfp-badge { border-radius: 999px; display: inline-block; font-size: 10px; font-weight: 700; letter-spacing: .04em; padding: 4px 9px; text-transform: uppercase; }
 .rfp-badge-analyzing { background: #eef4ff; color: #355e9c; }
 .rfp-badge-intake_complete { background: #eaf7ef; color: #167253; }
+.rfp-badge-drafting { background: #eef4ff; color: #355e9c; }
+.rfp-badge-under_evaluation { background: #fff7ed; color: #a7765e; }
+.rfp-badge-needs_human_review { background: #fff1ed; color: #a9603e; }
 .rfp-badge-discarded { background: #eef1f1; color: #6f7d7d; }
 .rfp-badge-failed { background: #fff1ed; color: #a9603e; }
+.rfp-provisional-marker { color: #a9603e; display: block; font-size: 10px; font-weight: 700; margin-top: 4px; text-transform: uppercase; }
 .rfp-stale { color: #a9603e; display: block; font-size: 10px; margin-top: 4px; }
 .rfp-detail-actions { align-items: center; display: flex; flex-wrap: wrap; gap: 10px; }
 .rfp-status-banner { border-left: 3px solid var(--rfp-teal); margin: 18px 0; padding: 13px 15px; }
@@ -459,6 +463,31 @@ a { color: inherit; text-decoration: none; }
 .rfp-extracts summary { color: var(--rfp-teal); cursor: pointer; font-size: 11px; font-weight: 700; }
 .rfp-extracts summary:focus-visible { outline: 2px solid var(--rfp-teal); outline-offset: 2px; }
 .rfp-extracts ul { color: var(--rfp-muted); font-size: 11px; line-height: 1.6; margin: 10px 0 0; padding-left: 17px; }
+.rfp-response-actions { align-items: center; background: var(--rfp-mint); border: 1px solid #cfe9df; display: flex; flex-wrap: wrap; gap: 14px; justify-content: space-between; margin: 18px 0; padding: 16px 18px; }
+.rfp-response-actions h3 { font-size: 14px; font-weight: 600; margin: 0 0 4px; }
+.rfp-response-actions p { color: var(--rfp-muted); font-size: 11px; line-height: 1.5; margin: 0; }
+.rfp-generate { background: var(--rfp-teal); border: 1px solid var(--rfp-teal); color: #fff; cursor: pointer; font: inherit; font-size: 11px; font-weight: 700; letter-spacing: .05em; padding: 12px 15px; text-transform: uppercase; }
+.rfp-generate:hover:not(:disabled) { background: #214c49; }
+.rfp-generate:disabled { cursor: not-allowed; opacity: .65; }
+.rfp-generate:focus-visible { outline: 2px solid var(--rfp-teal); outline-offset: 2px; }
+.rfp-complete-note { color: #167253; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+.rfp-action-error { background: #fff1ed; border-left: 3px solid #d65f49; color: #934638; font-size: 11px; line-height: 1.5; margin: 14px 0; padding: 12px 14px; }
+.rfp-proposal { border-top: 1px solid var(--rfp-line); margin-top: 16px; padding-top: 16px; }
+.rfp-proposal-header { align-items: center; display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; margin-bottom: 10px; }
+.rfp-proposal-header h4 { font-size: 11px; font-weight: 700; letter-spacing: .06em; margin: 0; text-transform: uppercase; }
+.rfp-review-badge { border-radius: 999px; font-size: 10px; font-weight: 700; padding: 4px 9px; text-transform: uppercase; }
+.rfp-review-pass { background: #eaf7ef; color: #167253; }
+.rfp-review-fail { background: #fff1ed; color: #a9603e; }
+.rfp-draft { background: #f7faf9; border: 1px solid var(--rfp-line); font-size: 12px; line-height: 1.65; padding: 14px 16px; white-space: pre-wrap; }
+.rfp-evaluation { margin-top: 14px; }
+.rfp-eval-badges { display: flex; flex-wrap: wrap; gap: 8px; }
+.rfp-eval-chip { border: 1px solid var(--rfp-line); border-radius: 999px; font-size: 10px; padding: 5px 10px; }
+.rfp-eval-chip strong { margin-right: 4px; }
+.rfp-eval-chip small { color: var(--rfp-muted); display: block; margin-top: 2px; }
+.rfp-eval-pass { background: #eaf7ef; border-color: #cfe9df; color: #167253; }
+.rfp-eval-fail { background: #fff1ed; border-color: #f0d4ca; color: #a9603e; }
+.rfp-eval-neutral { background: #fff; color: var(--rfp-muted); }
+.rfp-feedback { color: var(--rfp-ink); font-size: 11px; line-height: 1.55; margin: 8px 0 0; white-space: pre-wrap; }
 .rfp-footer { align-items: center; color: #96a2a2; display: flex; font-size: 10px; gap: 10px; padding: 22px 0 4px; }
 .rfp-footer i { background: var(--rfp-line); height: 12px; width: 1px; }
 @media (max-width: 1100px) { .rfp-workspace { grid-template-columns: 1fr; } }

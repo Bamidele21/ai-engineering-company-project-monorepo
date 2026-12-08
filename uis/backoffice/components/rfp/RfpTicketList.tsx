@@ -110,6 +110,9 @@ export function RfpTicketList({
                       <span className={`rfp-badge rfp-badge-${ticket.status}`}>
                         {rfpStatusLabel(ticket.status)}
                       </span>
+                      {ticket.response_state === "needs_human_review" ? (
+                        <small className="rfp-provisional-marker">Provisional</small>
+                      ) : null}
                       {ticket.is_stale ? (
                         <small className="rfp-stale">Taking longer than expected</small>
                       ) : null}

@@ -25,19 +25,27 @@ from data.pipelines.rfp_intake.settings import (
     stale_after_minutes,
     ticket_dir,
 )
+from data.pipelines.rfp_response.settings import response_stale_after_minutes
 from database import get_sql_session
 from services.Supply_directory_API.auth.dependencies import get_current_user
 from services.rfp import service, storage
-from services.rfp.dispatch import enqueue_intake
-from services.rfp.models import RfpDepartmentSection, RfpMetadata, RfpTicket
+from services.rfp.dispatch import enqueue_intake, enqueue_response
+from services.rfp.models import RfpDepartmentSection, RfpMetadata, RfpResponseRun, RfpTicket
 from services.rfp.schemas import (
     RfpMetadataRead,
+    RfpResponseAccepted,
     RfpSectionRead,
     RfpTicketAccepted,
     RfpTicketDetail,
     RfpTicketSummary,
 )
-from services.rfp.status import ALL_STATUSES, ANALYZING
+from services.rfp.status import (
+    ACTIVE_RESPONSE_RUN_STATES,
+    ALL_STATUSES,
+    ANALYZING,
+    RESPONSE_ACTIVE_STATUSES,
+    InvalidStatusTransition,
+)
 
 router = APIRouter(prefix="/rfp", tags=["rfp"])
 
@@ -54,11 +62,19 @@ def _utc(value: datetime) -> datetime:
     return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
 
 
-def _is_stale(ticket: RfpTicket) -> bool:
-    if ticket.status != ANALYZING:
-        return False
-    threshold = timedelta(minutes=stale_after_minutes())
-    return datetime.now(timezone.utc) - _utc(ticket.updated_at) > threshold
+def _is_stale(
+    ticket: RfpTicket, response_run: RfpResponseRun | None = None
+) -> bool:
+    if ticket.status == ANALYZING:
+        threshold = timedelta(minutes=stale_after_minutes())
+        return datetime.now(timezone.utc) - _utc(ticket.updated_at) > threshold
+    if response_run is not None and response_run.state in ACTIVE_RESPONSE_RUN_STATES:
+        threshold = timedelta(minutes=response_stale_after_minutes())
+        return datetime.now(timezone.utc) - _utc(response_run.updated_at) > threshold
+    if ticket.status in RESPONSE_ACTIVE_STATUSES and response_run is None:
+        threshold = timedelta(minutes=response_stale_after_minutes())
+        return datetime.now(timezone.utc) - _utc(ticket.updated_at) > threshold
+    return False
 
 
 def _sanitized_filename(filename: str | None) -> str:
@@ -67,7 +83,9 @@ def _sanitized_filename(filename: str | None) -> str:
 
 
 def _summary(
-    ticket: RfpTicket, metadata: RfpMetadata | None = None
+    ticket: RfpTicket,
+    metadata: RfpMetadata | None = None,
+    response_run: RfpResponseRun | None = None,
 ) -> RfpTicketSummary:
     return RfpTicketSummary(
         ticket_id=ticket.id,
@@ -80,7 +98,8 @@ def _summary(
         client_hq=metadata.client_hq if metadata else None,
         departments_needed=list(metadata.departments_needed) if metadata else [],
         error_message=ticket.error_message,
-        is_stale=_is_stale(ticket),
+        is_stale=_is_stale(ticket, response_run),
+        response_state=service.response_state(ticket, response_run),
     )
 
 
@@ -93,6 +112,8 @@ def _section_read(section: RfpDepartmentSection) -> RfpSectionRead:
         open_questions=list(section.open_questions),
         relevant_extracts=list(section.relevant_extracts),
         rationale=section.rationale,
+        draft_content=section.draft_content,
+        evaluation_results=section.evaluation_results,
     )
 
 
@@ -185,6 +206,61 @@ async def upload_ticket(
     )
 
 
+@router.post(
+    "/tickets/{ticket_id}/response",
+    response_model=RfpResponseAccepted,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+def start_response(
+    ticket_id: uuid.UUID,
+    session: Session = Depends(get_sql_session),
+    _user=Depends(get_current_user),
+) -> RfpResponseAccepted:
+    """Start (or retry) Part 2 generation for an intake-complete ticket."""
+
+    ticket = storage.get_ticket(session, ticket_id)
+    if ticket is None:
+        raise HTTPException(status_code=404, detail="RFP ticket not found.")
+
+    latest = storage.get_latest_response_run(session, ticket.id)
+    if latest is not None and latest.state in ACTIVE_RESPONSE_RUN_STATES:
+        threshold = timedelta(minutes=response_stale_after_minutes())
+        if datetime.now(timezone.utc) - _utc(latest.updated_at) > threshold:
+            service.mark_response_run_failed(
+                session,
+                latest,
+                "Stale response run superseded by a new trigger",
+                ticket=ticket,
+            )
+            session.refresh(ticket)
+
+    try:
+        run = service.start_response_run(session, ticket)
+    except service.ResponseRunInProgress as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    except InvalidStatusTransition as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+
+    try:
+        enqueue_response(str(run.id))
+    except Exception as error:  # noqa: BLE001 - ticket must not remain queued
+        service.mark_response_run_failed(session, run, error, ticket=ticket)
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "The response run was created but could not be queued; "
+                f"ticket {ticket_id} was marked failed."
+            ),
+        ) from error
+
+    return RfpResponseAccepted(
+        ticket_id=ticket.id,
+        run_id=run.id,
+        status=ticket.status,
+        message="Response generation queued.",
+    )
+
+
 @router.get("/tickets", response_model=list[RfpTicketSummary])
 def list_tickets(
     status_filter: str | None = Query(default=None, alias="status"),
@@ -201,7 +277,13 @@ def list_tickets(
         session, status=status_filter, limit=limit, offset=offset
     )
     metadata = storage.get_metadata_for_tickets(session, [ticket.id for ticket in tickets])
-    return [_summary(ticket, metadata.get(ticket.id)) for ticket in tickets]
+    runs = storage.get_latest_response_runs_for_tickets(
+        session, [ticket.id for ticket in tickets]
+    )
+    return [
+        _summary(ticket, metadata.get(ticket.id), runs.get(ticket.id))
+        for ticket in tickets
+    ]
 
 
 @router.get("/tickets/{ticket_id}", response_model=RfpTicketDetail)
@@ -226,7 +308,8 @@ def get_ticket(
     ]
 
     handoff = ticket.handoff_payload or {}
-    summary = _summary(ticket, metadata)
+    response_run = storage.get_latest_response_run(session, ticket.id)
+    summary = _summary(ticket, metadata, response_run)
     return RfpTicketDetail(
         **summary.model_dump(),
         raw_pdf_path=ticket.raw_pdf_path,
@@ -239,4 +322,7 @@ def get_ticket(
         sections=[_section_read(section) for section in ordered],
         synthesis=handoff.get("synthesis") if handoff else None,
         handoff_payload=ticket.handoff_payload,
+        response_handoff=response_run.handoff_payload if response_run else None,
+        response_run_id=str(response_run.id) if response_run else None,
+        response_phase=response_run.phase if response_run else None,
     )

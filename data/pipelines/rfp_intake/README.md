@@ -119,3 +119,10 @@ uv run pytest tests/pipelines/test_rfp_classifier.py \
 cd backrooms/services
 uv run pytest rfp/tests -q
 ```
+
+## Part 2 consumer
+
+Part 2 (`data/pipelines/rfp_response/`) starts from `ticket_id` plus the
+`rfp_intake.handoff.v1` payload and never re-parses the PDF. Its graph,
+evaluation contract, statuses, and `rfp_response.handoff.v1` Part 3 handoff are
+documented in [../rfp_response/README.md](../rfp_response/README.md).
