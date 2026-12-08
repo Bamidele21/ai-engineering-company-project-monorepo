@@ -372,6 +372,17 @@ a { color: inherit; text-decoration: none; }
 .assistant-actions button { background: var(--bo-teal); border: 1px solid var(--bo-teal); color: #fff; cursor: pointer; font: inherit; font-size: 12px; padding: 7px 14px; }
 .assistant-actions button:disabled { cursor: not-allowed; opacity: .55; }
 .assistant-actions .assistant-reject { background: #fff; border-color: #b9472f; color: #b9472f; }
+.assistant-message-streaming { border-color: #a9d5c8; box-shadow: inset 0 0 0 1px #e4f3ee; }
+.assistant-message-interrupted { background: #fffaf2; border-color: #e8c9a2; }
+.assistant-message-failed { background: #fff6f4; border-color: #e3b3a9; }
+.assistant-stream-cursor { animation: assistant-cursor 1s steps(2, start) infinite; background: var(--bo-teal); display: inline-block; height: 1em; margin-left: 2px; vertical-align: text-bottom; width: 7px; }
+.assistant-status { color: #a15c1e; display: inline-block; font-size: 10px; font-weight: 700; letter-spacing: .08em; margin-top: 9px; text-transform: uppercase; }
+.assistant-status-failed { color: #b9472f; }
+.assistant-message p.assistant-reconciled { color: var(--bo-muted); font-size: 11px; font-style: italic; margin: 8px 0 0; }
+.assistant-connection { color: var(--bo-teal); font-size: 10px; font-weight: 700; letter-spacing: .07em; margin: 10px 0 0; text-transform: uppercase; }
+.assistant-stream-hint { color: var(--bo-muted); font-size: 11px; margin: 8px 0 0; }
+@keyframes assistant-cursor { to { visibility: hidden; } }
+@media (prefers-reduced-motion: reduce) { .assistant-stream-cursor { animation: none; } }
 
 /* RFP intake (Milestone 9 Part 1) */
 .rfp-page { --rfp-navy: #17222b; --rfp-ink: #1d2b30; --rfp-muted: #728084; --rfp-line: #dce6e4; --rfp-paper: #f5f7f4; --rfp-teal: #087f73; --rfp-mint: #dff3ee; --rfp-orange: #f28b50; --rfp-yellow: #f4c95d; }

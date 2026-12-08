@@ -20,9 +20,11 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from langgraph.config import get_stream_writer
+
 from data.pipelines import rag as rag_pipeline
 
-from . import routing
+from . import routing, streaming
 from .guardrails import isolation, observability
 from .guardrails.models import (
     ACTION_SANITIZE,
@@ -357,19 +359,32 @@ def route_after_retrieve(state: dict[str, Any]) -> str:
 
 
 def generate_answer(state: dict[str, Any]) -> dict[str, Any]:
-    """Generate the policy answer from the already-retrieved context."""
+    """Generate the policy answer from the already-retrieved context.
+
+    The chat runner registers a token sink for its ``run_id``. When one is
+    present the answer is streamed through LangGraph's custom stream mode;
+    otherwise (the REST endpoint, offline capture, tests) the original
+    non-streaming call is used unchanged.
+    """
 
     question = state.get("policy_question") or state["question"]
     context = list(state.get("context") or [])
     memory_context = list(state.get("memory_context") or [])
+    sink = streaming.get_token_sink(str(state.get("run_id") or ""))
+    if sink is not None and sink.aborted:
+        raise streaming.GenerationAborted("generation aborted by client")
+    on_token = None
+    if sink is not None:
+        on_token = sink.make_writer(get_stream_writer())
+    generate_kwargs: dict[str, Any] = {
+        "memory_context": memory_context,
+        "system_prompt": SUPPORT_AGENT_SYSTEM_PROMPT,
+        "untrusted_context": True,
+    }
+    if on_token is not None:
+        generate_kwargs["on_token"] = on_token
     try:
-        answer = rag_pipeline.generate_answer(
-            question,
-            context,
-            memory_context=memory_context,
-            system_prompt=SUPPORT_AGENT_SYSTEM_PROMPT,
-            untrusted_context=True,
-        )
+        answer = rag_pipeline.generate_answer(question, context, **generate_kwargs)
     except Exception as error:  # noqa: BLE001 - mapped to safe_error by routing
         logger.warning("agent generation failed: %s", error)
         return {

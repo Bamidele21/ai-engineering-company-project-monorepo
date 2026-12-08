@@ -55,9 +55,15 @@ from data.pipelines.weekly_office_program_performance.schema import (  # noqa: E
 @pytest.fixture()
 def clear_inventory_cache():
     """Drop module-level caches before each test."""
+    from services.support_agent import streaming
+    from services.support_agent.chat.hub import reset_chat_hub
+    from services.support_agent.chat.runner import reset_chat_runner
     from services.support_agent.guardrails.observability import reset_guardrails
     from services.support_agent.memory.store import reset_memory_store
 
+    reset_chat_runner()
+    reset_chat_hub()
+    streaming.reset_token_sinks()
     reset_memory_store()
     reset_guardrails()
     inventory_routes._inventory_cache.clear()

@@ -1,0 +1,14 @@
+{
+  "records_deduplicated": 30,
+  "records_extracted": 30,
+  "records_loaded": 8,
+  "records_rejected": 0,
+  "run_id": "f2fac1cf-5d5d-4f28-8397-cc19b805edb3",
+  "target_weeks": [
+    "2026-11-23",
+    "2026-11-30"
+  ],
+  "warnings": [
+    "unknown_programme_ids"
+  ]
+}

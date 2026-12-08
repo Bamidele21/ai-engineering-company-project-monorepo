@@ -319,18 +319,26 @@ def _chat_response(content: str | None):
 
 
 class _FakeChatCompletions:
-    def __init__(self, response=None, error: Exception | None = None) -> None:
+    def __init__(
+        self, response=None, error: Exception | None = None, stream=None
+    ) -> None:
         self.response = response
         self.error = error
+        self.stream = stream
         self.calls: list[dict] = []
 
-    def create(self, *, model, messages, temperature):
+    def create(self, *, model, messages, temperature, stream=False):
         self.calls.append(
-            {"model": model, "messages": messages, "temperature": temperature}
+            {
+                "model": model,
+                "messages": messages,
+                "temperature": temperature,
+                "stream": stream,
+            }
         )
         if self.error is not None:
             raise self.error
-        return self.response
+        return self.stream if stream else self.response
 
 
 class _FakeChatOpenAI:
@@ -498,6 +506,93 @@ def test_generate_answer_propagates_provider_errors(rag_env, monkeypatch):
 
     with pytest.raises(RuntimeError, match="gateway down"):
         pipeline_rag.generate_answer("q", [])
+
+
+def _delta_chunk(content: str | None):
+    delta = type("Delta", (), {"content": content})()
+    choice = type("Choice", (), {"delta": delta})()
+    return type("Chunk", (), {"choices": [choice]})()
+
+
+class _FakeDeltaStream:
+    """Minimal stand-in for the OpenAI streaming response."""
+
+    def __init__(self, tokens: list[str]) -> None:
+        self.tokens = tokens
+        self.closed = False
+
+    def __iter__(self):
+        # A usage-only chunk with no choices must be skipped.
+        yield type("Chunk", (), {"choices": []})()
+        for token in self.tokens:
+            yield _delta_chunk(token)
+
+    def close(self) -> None:
+        self.closed = True
+
+
+class _AbortGeneration(BaseException):
+    pass
+
+
+def test_generate_answer_streams_tokens_and_returns_text(rag_env, monkeypatch):
+    stream = _FakeDeltaStream(["Sure", ", ", "here."])
+    completions = _FakeChatCompletions(stream=stream)
+    monkeypatch.setattr(
+        rag, "_openai_client", lambda: _FakeChatOpenAI(completions)
+    )
+
+    received: list[str] = []
+    answer = pipeline_rag.generate_answer(
+        "q", [], on_token=received.append
+    )
+
+    assert received == ["Sure", ", ", "here."]
+    assert answer == "Sure, here."
+    assert completions.calls[0]["stream"] is True
+    assert stream.closed is True
+
+
+def test_generate_answer_stream_closes_on_callback_abort(rag_env, monkeypatch):
+    stream = _FakeDeltaStream(["one", "two", "three"])
+    completions = _FakeChatCompletions(stream=stream)
+    monkeypatch.setattr(
+        rag, "_openai_client", lambda: _FakeChatOpenAI(completions)
+    )
+
+    received: list[str] = []
+
+    def abort_after_first(token: str) -> None:
+        received.append(token)
+        raise _AbortGeneration("stop")
+
+    with pytest.raises(_AbortGeneration):
+        pipeline_rag.generate_answer("q", [], on_token=abort_after_first)
+
+    assert received == ["one"]
+    assert stream.closed is True
+
+
+def test_generate_answer_stream_rejects_an_empty_answer(rag_env, monkeypatch):
+    completions = _FakeChatCompletions(stream=_FakeDeltaStream([]))
+    monkeypatch.setattr(
+        rag, "_openai_client", lambda: _FakeChatOpenAI(completions)
+    )
+
+    with pytest.raises(RuntimeError, match="empty answer"):
+        pipeline_rag.generate_answer("q", [], on_token=lambda _token: None)
+
+
+def test_generate_answer_without_callback_does_not_request_a_stream(
+    rag_env, monkeypatch
+):
+    completions = _FakeChatCompletions(response=_chat_response("ok"))
+    monkeypatch.setattr(
+        rag, "_openai_client", lambda: _FakeChatOpenAI(completions)
+    )
+
+    assert pipeline_rag.generate_answer("q", []) == "ok"
+    assert completions.calls[0]["stream"] is False
 
 
 # --------------------------------------------------------------------------- #

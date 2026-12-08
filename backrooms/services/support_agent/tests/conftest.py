@@ -31,16 +31,25 @@ os.environ["AGENT_GENERAL_LLM_DISABLED"] = "1"
 
 @pytest.fixture(autouse=True)
 def _reset_graph_cache():
+    from services.support_agent import streaming
+    from services.support_agent.chat.hub import reset_chat_hub
+    from services.support_agent.chat.runner import reset_chat_runner
     from services.support_agent.checkpoints import close_checkpointer
     from services.support_agent.graph import reset_compiled_graph
     from services.support_agent.guardrails.observability import reset_guardrails
     from services.support_agent.memory.store import reset_memory_store
 
+    reset_chat_runner()
+    reset_chat_hub()
+    streaming.reset_token_sinks()
     reset_compiled_graph()
     close_checkpointer()
     reset_memory_store()
     reset_guardrails()
     yield
+    reset_chat_runner()
+    reset_chat_hub()
+    streaming.reset_token_sinks()
     reset_compiled_graph()
     close_checkpointer()
     reset_memory_store()

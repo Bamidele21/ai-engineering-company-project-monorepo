@@ -2257,3 +2257,31 @@ Remaining risk: no known functional risk remains for the documented CSV input. T
 1. Added root agent contract at `AGENTS.md` with required memory-bank read order, mandatory pre-commit workflow, and protected paths requiring explicit confirmation.
 2. Added always-active development rule at `.agents/rules/context-and-change-control.md`.
 3. Added reusable audit skill at `.agents/skills/nexova-milestone-audit/SKILL.md` with documented inputs and verifiable acceptance criteria.
+
+## RTS Part 2 — WebSocket chat streaming (2026-12-08)
+
+Scope: stream the existing first-line support agent's answer token by token over an authenticated WebSocket, let the user interrupt and redirect a generation, and rehydrate the same conversation after a reconnect. The agent's routing, tools, memory, and the REST `POST /agent/query` path are unchanged.
+
+Implemented:
+
+1. `support_agent/streaming.py` token-sink registry and `GenerationAborted` (`BaseException`), plus an optional `on_token` streaming path in `data/pipelines/rag.py`; `nodes.generate_answer` only streams when a chat sink is registered.
+2. `support_agent/chat/` package: `models` (ChatSession/ChatMessage/Generation), `events` (briefing contract plus `generation_started`, `generation_finalized`, `error`), `hub` (in-memory per-session pub/sub channel, transcript, one active generation, abort/drop-late-event semantics), `runner` (per-turn LangGraph thread, custom stream mode, abort, finalize), and `router` (`POST/GET /chat/sessions`, `WS /chat/ws?token=&session_id=`).
+3. Owner-only JWT authentication for the socket (query param) and HTTP session endpoints, reusing `resolve_user_from_token` extracted from the backoffice auth dependency.
+4. Backoffice UI: pure `lib/chat.ts` protocol/reducer, `lib/chat-session.ts`, `hooks/useAssistantChat.ts` (session ensure, native WebSocket, progressive backoff, snapshot rehydration, 4401/4404 recovery), and a refactored `AssistantChat` with live tokens, interrupted badges, "Send & interrupt", a polite connection status line, and reduced-motion-safe CSS.
+5. `docs/realtime-websocket/design.md` with the event table, streaming/abort design, per-turn thread rationale, guardrail tradeoff, and manual verification.
+
+Validation:
+
+1. `./.venv/Scripts/python.exe -m pytest -q` from `backrooms/services` — 800 passed.
+2. `npx jest --runInBand` from the repository root — 225 passed across 24 suites.
+3. `npx tsc --noEmit -p uis/backoffice/tsconfig.json`, `npm run lint`, and `npm run build` in `uis/backoffice` — pass.
+4. New contract/integration coverage includes auth rejection before accept, snapshot ordering, token sequence/order, genuine abort with no late tokens, a new assistant turn, reconnect rehydration, two subscribers sharing one generation, malformed frames, and the unchanged non-streaming RAG path.
+5. Live Docker-stack verification: a policy question streamed 34 token chunks; interrupting after three chunks preserved 48 characters as `interrupted`, started a new message id, and a reconnect snapshot restored the `user / assistant:interrupted / user / assistant:completed` transcript. The redirected turn completed via `generation_finalized` (deterministic path; no fabricated tokens).
+
+Remaining risks / notes:
+
+1. The hub and chat history are in memory: the Inventory API must run one uvicorn process. Reconnect survives network drops but not a process restart; the UI detects the 404/4404 and creates a new session.
+2. Output guardrails run after tokens. `generation_finalized` replaces the bubble and the UI notes the update; a blocked draft is briefly visible, the unavoidable tradeoff for real token streaming.
+3. Each turn uses a fresh checkpoint thread; checkpoint retention/cleanup is out of scope.
+4. Interrupting a tool-only turn silences the UI and drops late events immediately; the underlying node may finish server-side and could still produce a memory proposal (rare).
+5. The JWT travels in the WebSocket query string, as the briefing requires. The application never logs message or token text, but uvicorn/proxy access logs should redact the query string in production; use WSS/HTTPS.
