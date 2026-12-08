@@ -10,8 +10,11 @@ import {
   isTicketSettled,
   listRfpTickets,
   pollRfpTicket,
+  startRfpApproval,
+  submitRfpApproval,
   triggerRfpResponse,
   type RfpAccepted,
+  type RfpApprovalAction,
   type RfpTicketDetail as RfpTicketDetailData,
   type RfpTicketSummary,
 } from "@/lib/rfp";
@@ -26,6 +29,8 @@ export default function RfpPage() {
   const [detailError, setDetailError] = useState("");
   const [actionError, setActionError] = useState("");
   const [actionPending, setActionPending] = useState(false);
+  const [approvalError, setApprovalError] = useState("");
+  const [approvalPending, setApprovalPending] = useState(false);
   const [refreshToken, setRefreshToken] = useState(0);
   const pollGeneration = useRef(0);
 
@@ -140,6 +145,51 @@ export default function RfpPage() {
     [refresh]
   );
 
+  const handleStartApproval = useCallback(
+    async (ticketId: string) => {
+      setApprovalPending(true);
+      setApprovalError("");
+      try {
+        await startRfpApproval(ticketId);
+        refresh();
+      } catch (requestError) {
+        setApprovalError(
+          requestError instanceof Error
+            ? requestError.message
+            : "The approval run could not be started."
+        );
+      } finally {
+        setApprovalPending(false);
+      }
+    },
+    [refresh]
+  );
+
+  const handleDecision = useCallback(
+    async (
+      ticketId: string,
+      departmentId: string,
+      action: RfpApprovalAction,
+      feedback: string
+    ) => {
+      setApprovalPending(true);
+      setApprovalError("");
+      try {
+        await submitRfpApproval(ticketId, departmentId, { action, feedback });
+        refresh();
+      } catch (requestError) {
+        setApprovalError(
+          requestError instanceof Error
+            ? requestError.message
+            : "The approval decision could not be recorded."
+        );
+      } finally {
+        setApprovalPending(false);
+      }
+    },
+    [refresh]
+  );
+
   return (
     <BackofficeShell
       eyebrow="Sales operations / Nexova"
@@ -182,8 +232,12 @@ export default function RfpPage() {
           error={detailError}
           onRefresh={refresh}
           onGenerate={handleGenerate}
+          onStartApproval={handleStartApproval}
+          onDecision={handleDecision}
           actionPending={actionPending}
           actionError={actionError}
+          approvalPending={approvalPending}
+          approvalError={approvalError}
         />
       </div>
 

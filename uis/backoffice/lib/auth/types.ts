@@ -5,7 +5,18 @@ export interface AuthUser {
   email: string;
   is_active: boolean;
   role: UserRole;
+  department_ids: string[];
+  is_arbiter: boolean;
   created_at: string;
+}
+
+export interface ApprovalAccessUser {
+  id: number;
+  email: string;
+  role: UserRole;
+  is_active: boolean;
+  department_ids: string[];
+  is_arbiter: boolean;
 }
 
 export interface Profile {

@@ -113,6 +113,15 @@ export function RfpTicketList({
                       {ticket.response_state === "needs_human_review" ? (
                         <small className="rfp-provisional-marker">Provisional</small>
                       ) : null}
+                      {ticket.approval_state === "waiting_for_approval" ||
+                      ticket.approval_state === "resuming" ? (
+                        <small className="rfp-approval-marker">
+                          Approval pending
+                        </small>
+                      ) : null}
+                      {ticket.approval_state === "complete" ? (
+                        <small className="rfp-approval-marker">Approved</small>
+                      ) : null}
                       {ticket.is_stale ? (
                         <small className="rfp-stale">Taking longer than expected</small>
                       ) : null}

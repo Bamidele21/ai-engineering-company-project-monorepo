@@ -105,3 +105,36 @@ uv run python scripts/evaluate_sales_forecast.py \
 - **Tests:** `uv run pytest tests/pipelines/test_sales_cross_validation.py -q`.
 - **Details:** see `data/pipelines/sales_forecasting/diagnostics.py` and the
   generated report.
+
+## `run_rfp_approval_e2e.py`
+
+Reproducible Milestone 9 Part 3 acceptance path: runs the real Part 1 intake
+graph, Part 2 response graph, and Part 3 approval graph with a scripted fake
+LLM against in-memory SQLite and `MemorySaver`. It approves `capacitacion`
+first while `seleccion` remains interrupted, then `seleccion`, and asserts the
+ticket reaches `done` with the EUR final document and trace.
+
+```bash
+cd backrooms/services
+PYTHONPATH="../.." uv run python ../../scripts/run_rfp_approval_e2e.py
+```
+
+- **Outputs:** the final document and a JSON summary; captured evidence lives in
+  `docs/rfp-approval/evidence/e2e-output.txt`.
+- **Tests:** `uv run pytest rfp/tests/test_rfp_approval_*.py -q`.
+- **Details:** see `data/pipelines/rfp_approval/README.md` and
+  `docs/rfp-approval/design.md`.
+
+## `seed_rfp_approvers.py`
+
+Seeds the four BRIEFING Part 3 approval identities in the local TinyDB:
+Javier Almeida (`seleccion`), Elena Vargas (`capacitacion`), Roberto Díaz
+(`soporte`), and Marcos Ibáñez (fixed arbiter). Idempotent; passwords come from
+`RFP_APPROVER_SEED_PASSWORD` or a generated dev password that is printed once.
+Never commit the generated credentials or a modified `suppliers_db.json`.
+
+```bash
+cd backrooms/services
+uv run python ../../scripts/seed_rfp_approvers.py --dry-run
+uv run python ../../scripts/seed_rfp_approvers.py
+```

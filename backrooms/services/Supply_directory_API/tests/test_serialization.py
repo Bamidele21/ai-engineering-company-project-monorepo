@@ -43,7 +43,16 @@ def test_auth_me_returns_expected_shape_and_no_internal_fields(client, auth_head
     body = _me(client, auth_headers)
 
     # The caller's own email is allowed here; internal fields are not.
-    assert set(body) == {"id", "email", "role", "profile"}
+    assert set(body) == {
+        "id",
+        "email",
+        "role",
+        "department_ids",
+        "is_arbiter",
+        "profile",
+    }
+    assert body["department_ids"] == []
+    assert body["is_arbiter"] is False
     for internal in ("uuid", "is_active", "created_at", "hashed_password"):
         assert internal not in body
 
@@ -55,7 +64,15 @@ def test_user_detail_hides_uuid_and_password(client, auth_headers):
     user_id = _me(client, auth_headers)["id"]
     body = client.get(f"/users/{user_id}", headers=auth_headers).json()
 
-    assert set(body) == {"id", "email", "role", "is_active", "created_at"}
+    assert set(body) == {
+        "id",
+        "email",
+        "role",
+        "is_active",
+        "department_ids",
+        "is_arbiter",
+        "created_at",
+    }
     assert "uuid" not in body
     assert "hashed_password" not in body
 

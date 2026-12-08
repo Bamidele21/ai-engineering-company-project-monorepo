@@ -1,5 +1,46 @@
 # Progress
 
+# RFP approval & completion — Milestone 9 Part 3 (2026-12-08)
+
+Scope changed:
+1. `data/pipelines/rfp_approval/` (new) — `settings.py`, `state.py`, `decisions.py`, `arbitration.py`, `final_document.py`, `graph.py`, `flow.py`, `progress.py`, `__init__.py`, `README.md`.
+2. `backrooms/services/rfp/` — `checkpointer.py` (new, PostgresSaver/psycopg3 with MemorySaver fallback); `status.py` (`waiting_for_approval`, `done`, approval run states, transitions); `models.py` (`rfp_approval_runs`, `rfp_approval_tasks`, `rfp_approval_decisions`, `rfp_final_documents`); `storage.py` (CRUD/reset/final-doc idempotency); `service.py` (start/decision/finalize/approval_state); `runner.py` (`run_approval`, `resume_approval`, Part 2 auto-start); `router.py`/`schemas.py` (approval/start/decision/final-document/detail endpoints); `dispatch.py`.
+3. `backrooms/services/task_queue/rfp_tasks.py` — `nexova.run_rfp_approval` and `nexova.resume_rfp_approval` (1800 s/1740 s, retry/backoff) + checkpointer warm-up.
+4. Auth — TinyDB users now carry `department_ids` and `is_arbiter`; admin `GET/PUT /users[/{id}]/approval-access`; `/auth/me` exposes them; seeded owner identities via `scripts/seed_rfp_approvers.py`.
+5. UI — `lib/rfp.ts` approval types/status/polling/clients; `lib/approvers.ts`; `RfpApprovalPanel.tsx` (approval cards, arbitration, feedback, trace, final document); `RfpTicketDetail`/page/list integration; `/admin/approvers` admin page + nav; `globals.css`; Jest coverage.
+6. Tests — root arbitration/decision/final-document suites; backend graph/runner/storage/service/API/Celery/auth suites; full Parts 1→3 `scripts/run_rfp_approval_e2e.py`.
+7. Docs/config — `docs/rfp-approval/design.md` + evidence, package/folder READMEs, `.env.example`, `requirements.txt` (Postgres checkpointer deps).
+
+What changed:
+1. The approval graph uses one compiled per-department branch subgraph per `Send` task (validated against LangGraph 1.2.25: a flat parent loop loses `Send` payload state). Each branch has its own interrupt; resuming B leaves A pending with its original interrupt id; a revision re-interrupts with a new id.
+2. `await_approval` calls `interrupt()` before any state write/callback; the runner reads pending interrupts from `graph.get_state`, persists stable ids/payloads in `rfp_approval_tasks`, and moves the ticket to `waiting_for_approval` only when real interrupts exist.
+3. Durable production checkpoints use `langgraph-checkpoint-postgres` + psycopg3 (`autocommit`, `dict_row`, `prepare_threshold=None`) on thread `rfp-{ticket_id}:approval:{approval_run_id}`; tests/E2E inject `MemorySaver`.
+4. Deterministic arbitration implements the three BRIEFING triggers (`currency-mismatch`, `support-sla-missing`, `ttc-vs-training-window`) with fixed arbiters, structured commitments/text extraction, and a final aggregate safety check. No LLM voting.
+5. Rejection/request-changes regenerate through the Part 2 generator/evaluators with feedback, re-run arbitration, and re-interrupt; `RFP_APPROVAL_MAX_ITERATIONS` (default 3) caps the loop. Exhaustion marks the section/ticket `needs_human_review` and stores no final document.
+6. The static `finalize_document` join runs once after all branches end and only emits a document when every active department approved and BRIEFING §5 re-validation passes. The final document is assembled deterministically (no LLM), stores currency/sections/generated_at, and moves the ticket to `done`.
+7. Every node writes `{event_id, node, agent, department_id, revision, input, output, timestamp, status}`; the reducer dedupes replay, the runner merges branch trace and `interrupt:<id>` wait events, and the API exposes the ordered trace.
+8. Decisions are audited in `rfp_approval_decisions` with approver user id/name/email, action, feedback, revision round, trigger ids, and interrupt id. The API requires department assignment (or the arbiter flag), claims the run with `active_resume_decision_id`, and enqueues the resume instead of invoking the graph in HTTP.
+9. Part 2 auto-starts Part 3 after persisting its handoff (env-controlled); the manual retrigger is `POST /rfp/tickets/{id}/approval`. Enqueue failures mark the approval run failed while preserving the Part 2 handoff.
+
+UI skills applied (AGENTS.md §6): `frontend-design` (approval cards aligned with the existing RFP visual language), `reusable-ui-components` (`RfpApprovalPanel`/`ApprovalCard`/`TraceTimeline`/`FinalDocumentPanel`), `accessibility` (labelled feedback fields, text statuses, aria-live/alert, focus-visible inherited), `vercel-react-best-practices` (derived state, stable callbacks, no new data library). Bundled Next 16 server/client-component and data-fetching docs were read before the UI edits.
+
+Validation performed:
+1. Root pipeline suite: `uv run pytest -q` → 169 passed (includes 27 Part 3 arbitration/decision/final-document tests).
+2. Full backend suite: `uv run pytest -q` from `backrooms/services` → 729 passed.
+3. Targeted Part 3 suites: graph (9), runner (3), storage (3), service (4), API (11), Celery (4), checkpointer selection (2), auth/users (126 total auth suite).
+4. Reproducible full Parts 1→3 E2E: `PYTHONPATH="../.." uv run python ../../scripts/run_rfp_approval_e2e.py` → exit 0; ticket `done`, approval state `succeeded`, EUR final document with `seleccion` + `capacitacion`, trace nodes prepare/arbitrate/interrupt/await/record/finalize. Evidence: `docs/rfp-approval/evidence/e2e-output.txt`.
+5. Frontend: `npx jest --runInBand` → 185 passed across 21 suites; `npx tsc --noEmit -p uis/backoffice/tsconfig.json` clean; `npm run lint` clean; `npm run build` generated `/rfp` and `/admin/approvers`.
+6. `docker compose config -q` passed. Dependencies added with `uv add langgraph-checkpoint-postgres "psycopg[binary]"`; `requirements.txt` regenerated with the documented `uv export` command. Rebuilt/recreated `inventory-api` and `celery-worker`; the new `/rfp/.../approval` and `/final-document` routes appear in OpenAPI, and both prefork workers initialize the Supabase Postgres checkpointer after adding a cross-process advisory lock around `PostgresSaver.setup()` (the first restart exposed a migration unique-key race). Evidence: `docs/rfp-approval/evidence/live-smoke.md`.
+7. No protected path was modified (`.env`, `data/raw` source, `infra`, `mcps`, `internal`, `CONTEXT.md` untouched). No git commit was performed (left to the developer).
+
+Remaining risks / notes:
+1. Supabase's transaction pooler may reject `PostgresSaver.setup()`; use a direct/session `RFP_APPROVAL_CHECKPOINT_URL` if it does. Startup logs the failure and approval tasks fail truthfully.
+2. Cross-branch live revisions are not visible to sibling branches; arbitration uses the frozen snapshot and the final aggregate re-check.
+3. The approver audit displays the authenticated email unless a profile name is available; user id/email are authoritative.
+4. `RFP_APPROVER_SEED_PASSWORD` and any generated dev password must not be committed; restore `suppliers_db.json` after a live seed demo.
+5. Re-running approval after the cap starts a new run (new thread); old runs remain for audit.
+6. LLM revisions remain probabilistic; deterministic arbitration, strict decision validation, the revision cap, and `needs_human_review` keep the ticket truthful.
+
 # RFP response generation & evaluation — Milestone 9 Part 2 (2026-12-08)
 
 Scope changed:

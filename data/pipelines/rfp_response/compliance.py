@@ -175,6 +175,30 @@ def _currency_tokens(text: str) -> set[str]:
     return tokens
 
 
+def currency_tokens(text: str) -> set[str]:
+    """Public currency detector shared with the Part 3 arbitration node."""
+
+    return _currency_tokens(text)
+
+
+def is_exec_search_section(
+    *,
+    department_id: str,
+    metadata: dict[str, Any] | None = None,
+    key_aspects: dict[str, Any] | None = None,
+) -> bool:
+    """Public executive-search detector shared with Part 3 arbitration."""
+
+    return _is_exec_search(
+        ComplianceContext(
+            text="",
+            department_id=str(department_id or "").strip().lower(),
+            metadata=dict(metadata or {}),
+            key_aspects=dict(key_aspects or {}),
+        )
+    )
+
+
 def _violation(rule_id: str, message: str) -> dict[str, str]:
     return {"rule_id": rule_id, "message": message}
 
@@ -519,5 +543,7 @@ __all__ = [
     "RULE_SATISFACTION",
     "RULE_SUPPORT_SLA",
     "RULE_VOLUMES",
+    "currency_tokens",
     "evaluate_compliance",
+    "is_exec_search_section",
 ]

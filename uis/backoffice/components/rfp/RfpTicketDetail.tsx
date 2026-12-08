@@ -3,11 +3,13 @@
 import {
   canStartResponse,
   rfpStatusLabel,
+  type RfpApprovalAction,
   type RfpEvaluationResult,
   type RfpMetadata,
   type RfpSection,
   type RfpTicketDetail as RfpTicketDetailData,
 } from "@/lib/rfp";
+import { RfpApprovalPanel } from "@/components/rfp/RfpApprovalPanel";
 
 interface RfpTicketDetailProps {
   ticket: RfpTicketDetailData | null;
@@ -15,8 +17,17 @@ interface RfpTicketDetailProps {
   error: string;
   onRefresh: () => void;
   onGenerate: (ticketId: string) => void;
+  onStartApproval: (ticketId: string) => void;
+  onDecision: (
+    ticketId: string,
+    departmentId: string,
+    action: RfpApprovalAction,
+    feedback: string
+  ) => void;
   actionPending: boolean;
   actionError: string;
+  approvalPending: boolean;
+  approvalError: string;
 }
 
 const DEPARTMENT_LABELS: Record<string, string> = {
@@ -84,6 +95,26 @@ function statusMessage(ticket: RfpTicketDetailData): {
         (ticket.handoff_payload
           ? "The proposal draft stopped before finishing. The intake analysis is preserved; retry generation when ready."
           : "The pipeline stopped before finishing. An operator can requeue the ticket."),
+    };
+  }
+  if (ticket.status === "done") {
+    return {
+      tone: "success",
+      title: "Final proposal ready",
+      body: "Every active department signed off and the final document is stored below, ready for Sales to send.",
+    };
+  }
+  if (ticket.status === "waiting_for_approval") {
+    const pending = ticket.approval?.pending_departments ?? [];
+    return {
+      tone: "info",
+      title: "Awaiting department sign-off",
+      body:
+        pending.length > 0
+          ? `Each department approves independently. Pending: ${pending
+              .map((id) => DEPARTMENT_LABELS[id] ?? id)
+              .join(", ")}. This page refreshes automatically.`
+          : "The approval run is starting. This page refreshes automatically.",
     };
   }
   if (ticket.status === "needs_human_review") {
@@ -474,8 +505,12 @@ export function RfpTicketDetail({
   error,
   onRefresh,
   onGenerate,
+  onStartApproval,
+  onDecision,
   actionPending,
   actionError,
+  approvalPending,
+  approvalError,
 }: RfpTicketDetailProps) {
   if (error) {
     return (
@@ -551,6 +586,16 @@ export function RfpTicketDetail({
         ticket={ticket}
         onGenerate={onGenerate}
         actionPending={actionPending}
+      />
+
+      <RfpApprovalPanel
+        ticket={ticket}
+        actionPending={approvalPending}
+        actionError={approvalError}
+        onStartApproval={onStartApproval}
+        onDecision={(departmentId, action, feedback) =>
+          onDecision(ticket.ticket_id, departmentId, action, feedback)
+        }
       />
 
       {ticket.is_stale && ticket.status !== "analyzing" ? (
