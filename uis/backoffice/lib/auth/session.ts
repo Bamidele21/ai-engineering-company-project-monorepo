@@ -54,6 +54,7 @@ export async function register(payload: RegisterPayload): Promise<void> {
     body: JSON.stringify({
       email: payload.email,
       password: payload.password,
+      invite_code: payload.inviteCode,
       name: payload.name ?? "",
       phone: payload.phone || null,
       address: payload.address || null,

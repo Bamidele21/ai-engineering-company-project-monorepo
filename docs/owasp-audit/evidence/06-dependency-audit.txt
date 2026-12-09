@@ -1,0 +1,43 @@
+OWASP audit — dependency / supply-chain evidence
+Captured: 2026-12-09T02:02:26Z
+
+== BEFORE (captured before remediation) ==
+Next.js 16.3.0 (backoffice and website) — npm audit reported:
+  4 vulnerabilities (3 high, 1 critical)
+  - next: critical. Advisories include unauthenticated RCE on Windows-hosted
+    servers (GHSA-p293-qw3h-jr36), RCE in Image Optimization with AVIF/SVG,
+    RCE in next/og ImageResponse, SSRF in Image Optimization, cache poisoning,
+    and information disclosure. Patched range: >=16.5.1.
+  - sharp: high (libheif/librsvg)
+  - source-map-js: high (event-loop DoS)
+  - nanoid: high (infinite loop)
+
+== AFTER ==
+backoffice package.json:
+    "next": "16.5.1",
+    "eslint-config-next": "16.5.1",
+website package.json:
+    "next": "16.5.1",
+    "eslint-config-next": "16.5.1",
+
+backoffice npm audit --omit=dev:
+found 0 vulnerabilities
+website npm audit --omit=dev:
+found 0 vulnerabilities
+
+Live UI container versions:
+backoffice 16.5.1
+website 16.5.1
+
+Python lockfile checks:
+Resolved 27 packages in 4ms
+Resolved 163 packages in 1ms
+Resolved 43 packages in 1ms
+
+== Residual supply-chain notes ==
+- Dockerfiles pull ghcr.io/astral-sh/uv:latest (floating tag) and use
+  python:3.13-slim / node:22-alpine / redis:7-alpine without digest pins.
+- mcpauth==0.2.0b1 is a pre-release dependency (MCP resource-server layer).
+- No SBOM or artifact-signature verification step exists in the repository.
+- No CI workflow exists under .github/workflows, so dependency alerts are not
+  currently enforced by the pipeline.

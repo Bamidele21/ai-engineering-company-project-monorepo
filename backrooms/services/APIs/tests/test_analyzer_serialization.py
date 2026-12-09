@@ -20,6 +20,8 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from services.Supply_directory_API.models import AuthenticatedUser
+
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
 BACKROOMS_ROOT = REPO_ROOT / "backrooms"
@@ -67,6 +69,28 @@ def fake_task(monkeypatch):
 
     monkeypatch.setattr(analyzer_api, "analyze_incident_csv", FakeTask())
     return calls
+
+
+_TEST_USER = AuthenticatedUser(
+    id=1,
+    email="audit@nexova-corp.com",
+    hashed_password="not-used-by-the-override",
+)
+
+
+@pytest.fixture(autouse=True)
+def _authenticated():
+    """Run the contract tests as an authenticated staff user.
+
+    Authentication itself is tested separately below; this keeps the wire
+    contract tests focused on staging/status/export behavior.
+    """
+
+    analyzer_api.app.dependency_overrides[analyzer_api.get_current_user] = (
+        lambda: _TEST_USER
+    )
+    yield
+    analyzer_api.app.dependency_overrides.clear()
 
 
 @pytest.fixture()
@@ -263,3 +287,25 @@ def test_dead_letter_listing_returns_503_when_storage_is_missing(client, monkeyp
     monkeypatch.setattr(analyzer_api.storage, "list_dead_letter", unavailable)
     response = client.get("/tasks/dead-letter")
     assert response.status_code == 503
+
+
+def test_analyzer_endpoints_require_authentication(client):
+    """The analyzer reads incident data and accepts uploads: staff only."""
+
+    analyzer_api.app.dependency_overrides.pop(
+        analyzer_api.get_current_user, None
+    )
+    try:
+        assert client.get("/tasks/dead-letter").status_code == 401
+        assert client.get("/tasks/t-1").status_code == 401
+        assert (
+            client.get(
+                "/api/incidents/results/export", params={"task_id": "t-1"}
+            ).status_code
+            == 401
+        )
+        assert _upload(client, HEADER + VALID_ROW).status_code == 401
+    finally:
+        analyzer_api.app.dependency_overrides[analyzer_api.get_current_user] = (
+            lambda: _TEST_USER
+        )

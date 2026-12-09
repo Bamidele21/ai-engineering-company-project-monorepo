@@ -1,5 +1,41 @@
 # Progress
 
+# OWASP Top 10:2025 audit and critical remediation (2026-12-09)
+
+Scope changed:
+1. `docs/owasp-audit/owasp-top10-audit.md` (new) — full audit report: scope/inventory mapping, server/network baseline, OWASP Top 10:2025 + LLM 2026 + Agentic 2026 matrices, findings, remediation log, verification, residual risks, GDPR/FIPA/FCRA mapping.
+2. `docs/owasp-audit/evidence/` (new) — before/after live probes, prompt-injection test, server hardening, test runs, dependency audit.
+3. Backend access control — bearer auth added to `POST /knowledge/query`, `GET /inventory/products|products/{id}|orders`, all analyzer endpoints, and `GET /telemetry/report`; analyzer filename reduced to basename and logged with `%r`; frontend analyzer client uses `authorizedFetch`.
+4. Registration — `POST /users` is invite-only via `REGISTRATION_INVITE_CODE` (constant-time compare; closed with 403 when unset). `UserCreate` accepts a non-persisted `invite_code`; the backoffice register page collects it; shared test fixtures and registration tests updated.
+5. Telemetry — `MAX_EVENTS_PER_BATCH=500`; oversized batches return 422.
+6. RAG — `data.pipelines.rag.query()` now wraps retrieved context as untrusted data by default; direct endpoint also requires auth.
+7. Frontend dependencies — both Next.js apps upgraded from 16.3.0 to 16.5.1 (`eslint-config-next` aligned), lockfiles refreshed, UI container rebuilt with fresh anonymous volumes.
+8. Config — `docker-compose.yml` binds Redis/Qdrant/Prefect/Flower/Keycloak to `127.0.0.1`, re-enables Flower API auth, and requires `KC_BOOTSTRAP_ADMIN_PASSWORD` (fail-closed). `.env.example` documents the invite code and required Keycloak password.
+9. Headers — `backrooms/services/security_headers.py` added to all FastAPI apps; baseline headers/HSTS opt-in added to both Next configs.
+10. MCP identity — `mcps/nexova-tools-mcp/keycloak/realm-nexova.json` now uses `${env.MCP_AGENT_CLIENT_SECRET}` and read-only default scopes; `mcps/nexova-tools-mcp/keycloak/rotate-agent-secret.py` (new) and a one-shot `keycloak-init` Compose service rotate the secret through the Admin API and verify the token; `docker-compose.yml` requires the secret and waits for initialization.
+
+What changed:
+1. The three Critical findings are fixed: public self-registration no longer grants access; Next.js critical RCE advisories are gone; infrastructure control planes are no longer published on all interfaces and Keycloak no longer defaults to admin/admin.
+2. Three High unauthenticated-service findings (RAG, inventory reads, analyzer) and one Medium unauth telemetry report are fixed; authenticated staff access still works (live 200s).
+3. H-04 is fixed. The tracked realm now contains only `${env.MCP_AGENT_CLIENT_SECRET}` (no working credential), `nexova-agent` defaults to `incidents:read` + `inventory:read`, and a one-shot `keycloak-init` Compose service runs `rotate-agent-secret.py` after the realm import to apply the real secret through the Keycloak Admin API and verify the token. Verified: new secret 200, old dev secret 401, granted scopes read-only, MCP `create_incident` 403 `insufficient_scope`.
+4. The one-time permission was used to persist `KC_BOOTSTRAP_ADMIN_PASSWORD`, `REGISTRATION_INVITE_CODE`, and `MCP_AGENT_CLIENT_SECRET` in `.env`; runtime copies are in `backrooms/services/.runtime/` (gitignored). Invite-gated registration was verified live: 403 without code, 201 + login + inventory 200 with code; the temporary account was deleted.
+5. Keycloak was recreated with a strong random bootstrap password; Compose now fails closed without it. `docker compose config -q` passes with `.env`.
+
+Validation performed:
+1. Full backend suite from `backrooms/services`: `.venv/Scripts/python.exe -m pytest -q` → 808 passed.
+2. Targeted changed-surface suite → 108 passed; guardrail suites → 87 passed; RAG query tests → 3 passed.
+3. Frontend: `npx jest --runInBand` → 292 passed across 35 suites; backoffice and website `npm run build` and `npm run lint` clean; backoffice `tsc --noEmit` clean.
+4. Dependency audit: `npm audit --omit=dev` → 0 vulnerabilities in both apps; live UI container reports Next 16.5.1; `uv lock --check` OK in root, backend, and MCP projects.
+5. Live after-probes: all five protected endpoints return 401 unauth and 200 with a valid token; registration returns 403 without an invite; security headers present on 3000/3001/8000/8001; Flower API 401; `docker compose config -q` fails closed without the Keycloak password and passes with it.
+6. Protected paths `mcps/**` and `.env` were modified with the user's explicit one-time permission for H-04 and env persistence. `infra/**`, `data/raw/**`, and `CONTEXT.md` were untouched. No git commit was performed.
+
+Remaining risks / notes:
+1. Production still needs TLS/reverse proxy, host SSH/non-root/firewall evidence, LLM rate/cost budgets, security-event logging/alerting, RFP role separation (H-07), and untracking/rotating the dev user store (H-08).
+2. Application ports 3000/3001/8000/8001/8002 remain published for development; MCP 8100 remains published but is OAuth-protected.
+3. `REGISTRATION_INVITE_CODE` must be set in `.env` before onboarding staff; without it, all public registration is closed by design.
+4. The audit report records accepted limitations: no CV scoring API exists to run the white-text CV test; the RAG corpus is the company knowledge base, not a candidate database.
+5. H-08 (new): `backrooms/services/Supply_directory_API/suppliers_db.json` is tracked by git and contains real development-user PII plus a bcrypt hash. Untrack it, add it to `.gitignore`, rotate the exposed password, and treat the hash as compromised; removing it from the current tree does not erase history.
+
 # Real-time RFP notifications (RTS-1, required event only) (2026-12-08)
 
 Scope changed:
@@ -2278,3 +2314,74 @@ Remaining risk: no known functional risk remains for the documented CSV input. T
 1. Added root agent contract at `AGENTS.md` with required memory-bank read order, mandatory pre-commit workflow, and protected paths requiring explicit confirmation.
 2. Added always-active development rule at `.agents/rules/context-and-change-control.md`.
 3. Added reusable audit skill at `.agents/skills/nexova-milestone-audit/SKILL.md` with documented inputs and verifiable acceptance criteria.
+
+## RTS Part 2 — WebSocket chat streaming (2026-12-08)
+
+Scope: stream the existing first-line support agent's answer token by token over an authenticated WebSocket, let the user interrupt and redirect a generation, and rehydrate the same conversation after a reconnect. The agent's routing, tools, memory, and the REST `POST /agent/query` path are unchanged.
+
+Implemented:
+
+1. `support_agent/streaming.py` token-sink registry and `GenerationAborted` (`BaseException`), plus an optional `on_token` streaming path in `data/pipelines/rag.py`; `nodes.generate_answer` only streams when a chat sink is registered.
+2. `support_agent/chat/` package: `models` (ChatSession/ChatMessage/Generation), `events` (briefing contract plus `generation_started`, `generation_finalized`, `error`), `hub` (in-memory per-session pub/sub channel, transcript, one active generation, abort/drop-late-event semantics), `runner` (per-turn LangGraph thread, custom stream mode, abort, finalize), and `router` (`POST/GET /chat/sessions`, `WS /chat/ws?token=&session_id=`).
+3. Owner-only JWT authentication for the socket (query param) and HTTP session endpoints, reusing `resolve_user_from_token` extracted from the backoffice auth dependency.
+4. Backoffice UI: pure `lib/chat.ts` protocol/reducer, `lib/chat-session.ts`, `hooks/useAssistantChat.ts` (session ensure, native WebSocket, progressive backoff, snapshot rehydration, 4401/4404 recovery), and a refactored `AssistantChat` with live tokens, interrupted badges, "Send & interrupt", a polite connection status line, and reduced-motion-safe CSS.
+5. `docs/realtime-websocket/design.md` with the event table, streaming/abort design, per-turn thread rationale, guardrail tradeoff, and manual verification.
+
+Validation:
+
+1. `./.venv/Scripts/python.exe -m pytest -q` from `backrooms/services` — 800 passed.
+2. `npx jest --runInBand` from the repository root — 225 passed across 24 suites.
+3. `npx tsc --noEmit -p uis/backoffice/tsconfig.json`, `npm run lint`, and `npm run build` in `uis/backoffice` — pass.
+4. New contract/integration coverage includes auth rejection before accept, snapshot ordering, token sequence/order, genuine abort with no late tokens, a new assistant turn, reconnect rehydration, two subscribers sharing one generation, malformed frames, and the unchanged non-streaming RAG path.
+5. Live Docker-stack verification: a policy question streamed 34 token chunks; interrupting after three chunks preserved 48 characters as `interrupted`, started a new message id, and a reconnect snapshot restored the `user / assistant:interrupted / user / assistant:completed` transcript. The redirected turn completed via `generation_finalized` (deterministic path; no fabricated tokens).
+
+Remaining risks / notes:
+
+1. The hub and chat history are in memory: the Inventory API must run one uvicorn process. Reconnect survives network drops but not a process restart; the UI detects the 404/4404 and creates a new session.
+2. Output guardrails run after tokens. `generation_finalized` replaces the bubble and the UI notes the update; a blocked draft is briefly visible, the unavoidable tradeoff for real token streaming.
+3. Each turn uses a fresh checkpoint thread; checkpoint retention/cleanup is out of scope.
+4. Interrupting a tool-only turn silences the UI and drops late events immediately; the underlying node may finish server-side and could still produce a memory proposal (rare).
+5. The JWT travels in the WebSocket query string, as the briefing requires. The application never logs message or token text, but uvicorn/proxy access logs should redact the query string in production; use WSS/HTTPS.
+
+# Assistant chat UI workshop (2026-12-08)
+
+Scope changed:
+
+1. `uis/backoffice/app/assistant/page.tsx` — dropped the tall hero and switched the route to `pageClassName="assistant-page"`.
+2. `uis/backoffice/components/assistant/` — rewrote `AssistantChat.tsx` as the container; added `AssistantWorkspaceBar`, `ChatTranscript`, `ChatMessage`, `ChatComposer`, `ChatStatus`, `ChatEmptyState`, `AssistantMarkdown`, and `icons`.
+3. `uis/backoffice/hooks/` — `useAssistantChat` now returns `ChatSendResult` and `clearError`; added `useSmoothText` and `usePrefersReducedMotion`.
+4. `uis/backoffice/lib/` — `chat.ts` gained `createdAt`, fatal-error handling, `findRetryText`, and `CHAT_MESSAGE_MAX_LENGTH`; added `chat-status`, `chat-time`, `chat-composer`, `smooth-text`, `clipboard`, and `chat-links`.
+5. `uis/backoffice/app/globals.css` — replaced the old assistant block with the full-height workspace, compact bar, bubbles, statuses, composer, markdown, link dialog, responsive nav, focus, and reduced-motion rules.
+6. `uis/backoffice/components/backoffice/BackofficeShell.tsx` — scrolls the active mobile nav item into view.
+7. `jest.config.js`, `jest.setup.js`, `uis/backoffice/test/mocks/` — split Jest into `unit` (node) and `backoffice-ui` (jsdom) projects with a backoffice `@/` mapper, React de-duplication, and Streamdown / stick-to-bottom mocks.
+8. `package.json`, `package-lock.json`, `uis/backoffice/package.json`, `uis/backoffice/package-lock.json` — added `streamdown@2.7.0`, `use-stick-to-bottom@1.1.6`, and the jsdom/RTL test toolchain.
+
+Skills applied: `agent-chat-ui` (WORK, STREAMING, COMPOSER, MOTION), `frontend-design`, `accessibility`, `reusable-ui-components`, and `vercel-react-best-practices`.
+
+What changed:
+
+1. The chat is now a bounded workspace with a 52rem centered column, an internal scroll area, and a composer pinned below it; the compact teal bar carries the session id and live status. The old page hero was removed. A translated skip link opens the composer, and the floating account pill gets reserved bottom clearance.
+2. User turns render as right-aligned mint bubbles; assistant answers render full-width through Streamdown, with safe markdown (lists, tables, code, links), a status line, timestamps, copy, and Resend for failed answers. Memory proposals use a decision card with an approved/discarded outcome.
+3. Streaming is paced by an adaptive character buffer; the status line shows thinking/responding/reconnecting/offline, the transcript sticks to the bottom, and a latest-message button returns after the reader scrolls away.
+4. The composer auto-grows, sends on Enter, keeps Shift+Enter for newlines, ignores IME composition, and keeps the draft when a send is refused. Empty-state suggestions fill the composer instead of sending.
+5. The reducer now stamps live messages with `createdAt`, keeps snapshot `created_at`, and turns fatal `error` events into a failed answer (partial text preserved, active turn cleared, inline alert + Resend) while recoverable protocol errors only surface in the transcript notice.
+6. Markdown links use Streamdown's hardened rehype pipeline; external http(s) links require a confirmation showing the full address, same-site/mail/tel links open directly, and unsafe schemes are blocked and rendered as text.
+
+Validation performed:
+
+1. `npx tsc --noEmit` in `uis/backoffice` passed.
+2. `npm run lint` in `uis/backoffice` passed.
+3. `npm run build` in `uis/backoffice` passed; `/assistant` is generated.
+4. `npx jest --runInBand` from the repository root passed: 292 tests across 35 suites in the `unit` and `backoffice-ui` projects.
+5. Live Docker verification: rebuilt and recreated the UI (`docker compose up -d --build --renew-anon-volumes ui`); `/assistant` returned 200. Headless Chromium logged in, confirmed a suggestion fills the composer, sent a question, received a streamed answer, captured desktop and 390x844 mobile screenshots, rendered a markdown preview with lists/table/code, opened the external-link confirmation, and reported zero console errors.
+6. The temporary preview route and disposable test account were removed; `suppliers_db.json` was restored from the pre-test backup, and generated `__pycache__` changes were reverted.
+
+Test exemption: the CSS and responsive visual rules are presentation-only and exempt under `.agents/rules/test-coverage.md`; the functional reducer, composer, message, transcript, markdown-wrapper, and hook behaviour is covered by the new unit and jsdom tests.
+
+Remaining risks / notes:
+
+1. Streamdown loads in the `/assistant` bundle; syntax highlighting (`@streamdown/code`) was intentionally not added. If code-heavy answers become common, lazy-load the highlighter.
+2. Retry is labelled **Resend** because the protocol has no regenerate event; it creates a new user turn and the echo appears again. A true regenerate needs a backend contract addition.
+3. Smooth-text updates the active answer per animation frame. It is isolated to the streaming message, but a low-end device may need the per-character fade disabled before the pacing.
+4. The `100dvh` workspace plus the fixed account pill was verified at desktop and 390x844; iOS keyboard/visual-viewport behaviour and very short laptop heights still need a real-device check.
+5. No backend or protocol changes were made. Stop-without-sending, new-conversation, history/search, attachments, and queueing remain out of scope for this pass.

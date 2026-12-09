@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from fastapi import FastAPI, File, HTTPException, Query, UploadFile
+from fastapi import Depends, FastAPI, File, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
@@ -44,6 +44,9 @@ for candidate in (PROJECT_ROOT, BACKROOMS_ROOT):
 
 from scripts.CSV_analyzer.analyze import metric_rows
 
+from services.security_headers import SecurityHeadersMiddleware
+from services.Supply_directory_API.auth.dependencies import get_current_user
+from services.Supply_directory_API.models import AuthenticatedUser
 from services.task_queue import storage
 from services.task_queue.celery_app import celery_app
 from services.task_queue.tasks import analyze_incident_csv
@@ -119,6 +122,7 @@ app.add_middleware(
     allow_methods=["GET", "POST"],
     allow_headers=["Content-Type"],
 )
+app.add_middleware(SecurityHeadersMiddleware)
 
 
 def _error_message(value: Any) -> str:
@@ -139,7 +143,10 @@ def _error_message(value: Any) -> str:
 
 
 @app.post("/api/incidents/analyze", response_model=AnalyzeAcceptedResponse, status_code=202)
-async def analyze_incidents(file: UploadFile = File(...)) -> AnalyzeAcceptedResponse:
+async def analyze_incidents(
+    file: UploadFile = File(...),
+    _user: AuthenticatedUser = Depends(get_current_user),
+) -> AnalyzeAcceptedResponse:
     """Stage an incident CSV and enqueue its analysis; return ``task_id``.
 
     The request returns immediately after the file is written to the shared
@@ -148,6 +155,11 @@ async def analyze_incidents(file: UploadFile = File(...)) -> AnalyzeAcceptedResp
     """
     if not file.filename:
         raise HTTPException(status_code=400, detail="A CSV file is required.")
+
+    # Keep only the basename: the original name is echoed into the task result
+    # and the structured log, so a path-shaped or newline-bearing name must not
+    # survive verbatim.
+    safe_filename = Path(file.filename).name[:255]
 
     try:
         content = await file.read(MAX_UPLOAD_BYTES + 1)
@@ -183,20 +195,22 @@ async def analyze_incidents(file: UploadFile = File(...)) -> AnalyzeAcceptedResp
     # The message carries only identifiers and the path — never the CSV
     # contents — per the producer/consumer rules.
     analyze_incident_csv.apply_async(
-        args=[str(staged_path), file.filename],
+        args=[str(staged_path), safe_filename],
         task_id=task_id,
     )
     logger.info(
-        "task enqueued task_id=%s file=%s bytes=%d",
+        "task enqueued task_id=%s file=%r bytes=%d",
         task_id,
-        file.filename,
+        safe_filename,
         len(content),
     )
     return AnalyzeAcceptedResponse(task_id=task_id, status="pending")
 
 
 @app.get("/tasks/dead-letter", response_model=DeadLetterResponse)
-def dead_letter_tasks() -> DeadLetterResponse:
+def dead_letter_tasks(
+    _user: AuthenticatedUser = Depends(get_current_user),
+) -> DeadLetterResponse:
     """List tasks that exhausted their retries, newest first."""
     try:
         entries = storage.list_dead_letter()
@@ -215,7 +229,10 @@ def dead_letter_tasks() -> DeadLetterResponse:
 
 
 @app.get("/tasks/{task_id}", response_model=TaskStatusResponse)
-def task_status(task_id: str) -> TaskStatusResponse:
+def task_status(
+    task_id: str,
+    _user: AuthenticatedUser = Depends(get_current_user),
+) -> TaskStatusResponse:
     """Return the current state of a queued task from the result backend.
 
     Statuses: ``pending`` (queued, received, or awaiting retry), ``started``
@@ -244,7 +261,10 @@ def task_status(task_id: str) -> TaskStatusResponse:
         }
     },
 )
-def export_analysis(task_id: str = Query(..., description="The task id returned by POST /api/incidents/analyze")) -> StreamingResponse:
+def export_analysis(
+    task_id: str = Query(..., description="The task id returned by POST /api/incidents/analyze"),
+    _user: AuthenticatedUser = Depends(get_current_user),
+) -> StreamingResponse:
     """Download aggregate metrics from a completed analysis.
 
     Documented ``response_model`` exception: this route streams a CSV file

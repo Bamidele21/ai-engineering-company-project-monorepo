@@ -60,10 +60,16 @@ class TelemetryEvent(BaseModel):
 		return value
 
 
+# The endpoint is deliberately unauthenticated (the public website and the
+# login screen emit events), so the batch size is capped to keep one request
+# from consuming unbounded memory/storage. Frontends flush in batches of 20.
+MAX_EVENTS_PER_BATCH = 500
+
+
 class TelemetryBatch(BaseModel):
 	model_config = ConfigDict(extra="forbid")
 
-	events: list[Any]
+	events: list[Any] = Field(max_length=MAX_EVENTS_PER_BATCH)
 
 
 class TelemetryResponse(BaseModel):

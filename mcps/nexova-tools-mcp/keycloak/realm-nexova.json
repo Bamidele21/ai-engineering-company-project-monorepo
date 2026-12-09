@@ -130,12 +130,11 @@
       "implicitFlowEnabled": false,
       "directAccessGrantsEnabled": false,
       "serviceAccountsEnabled": true,
-      "secret": "change-me-agent-secret",
+      "secret": "${env.MCP_AGENT_CLIENT_SECRET}",
       "redirectUris": [],
       "webOrigins": [],
       "defaultClientScopes": [
         "incidents:read",
-        "incidents:write",
         "inventory:read"
       ],
       "protocolMappers": [

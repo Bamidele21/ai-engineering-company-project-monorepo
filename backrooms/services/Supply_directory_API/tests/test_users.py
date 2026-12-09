@@ -14,7 +14,14 @@ def _me_id(client, headers) -> int:
 
 
 def _register(client, email, password="some-password-123"):
-    return client.post("/users", json={"email": email, "password": password})
+    return client.post(
+        "/users",
+        json={
+            "email": email,
+            "password": password,
+            "invite_code": "test-invite-code",
+        },
+    )
 
 
 # --- List -------------------------------------------------------------------

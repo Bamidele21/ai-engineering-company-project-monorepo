@@ -32,12 +32,16 @@ from fastapi.responses import JSONResponse
 from database import init_inventory_schema
 from routers.inventory import router as inventory_router
 from schemas import HealthResponse
+from services.security_headers import SecurityHeadersMiddleware
 from services.incidents.router import router as incidents_router
 from services.knowledge.router import router as knowledge_router
 from services.realtime.router import router as realtime_router
 from services.reporting.router import router as reporting_router
 from services.rfp.router import router as rfp_router
 from services.support_agent.checkpoints import close_checkpointer
+from services.support_agent.chat.hub import reset_chat_hub
+from services.support_agent.chat.router import router as chat_router
+from services.support_agent.chat.runner import reset_chat_runner
 from services.support_agent.graph import (
 	get_compiled_graph,
 	reset_compiled_graph,
@@ -63,6 +67,8 @@ async def lifespan(app: FastAPI):
 	try:
 		yield
 	finally:
+		reset_chat_runner()
+		reset_chat_hub()
 		reset_compiled_graph()
 		close_checkpointer()
 		close_memory_store()
@@ -86,6 +92,7 @@ app.add_middleware(
 	allow_methods=["*"],
 	allow_headers=["*"],
 )
+app.add_middleware(SecurityHeadersMiddleware)
 
 app.include_router(inventory_router)
 app.include_router(telemetry_router)
@@ -95,6 +102,7 @@ app.include_router(incidents_router)
 app.include_router(rfp_router)
 app.include_router(realtime_router)
 app.include_router(agent_router)
+app.include_router(chat_router)
 
 
 @app.exception_handler(Exception)

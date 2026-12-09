@@ -16,6 +16,7 @@ External callers should use :func:`query`; the HTTP router in
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from typing import Any, Sequence
 
 from data.process import rag as knowledge_base
@@ -227,28 +228,67 @@ def generate_answer(
     memory_context: Sequence[dict[str, Any]] = (),
     system_prompt: str | None = None,
     untrusted_context: bool = False,
+    on_token: Callable[[str], None] | None = None,
 ) -> str:
-    """Call the generation LLM with the retrieved context and return its text."""
+    """Call the generation LLM with the retrieved context and return its text.
+
+    ``on_token`` is the chat streaming hook: when supplied, the generation is
+    requested with ``stream=True``, every non-empty delta is forwarded to the
+    callback, and the underlying stream is always closed. When it is ``None``
+    the original non-streaming request is used unchanged.
+    """
 
     cleaned = _normalise_question(question, "generate_answer()")
     settings = knowledge_base.get_settings()
     llm = client or knowledge_base._openai_client()
-
-    response = llm.chat.completions.create(
-        model=settings.llm_model,
-        messages=build_messages(
-            cleaned,
-            context,
-            memory_context,
-            system_prompt=system_prompt,
-            untrusted_context=untrusted_context,
-        ),
-        temperature=DEFAULT_TEMPERATURE,
+    messages = build_messages(
+        cleaned,
+        context,
+        memory_context,
+        system_prompt=system_prompt,
+        untrusted_context=untrusted_context,
     )
-    if not getattr(response, "choices", None):
-        raise RuntimeError("Generation model returned no choices")
 
-    content = (response.choices[0].message.content or "").strip()
+    if on_token is None:
+        response = llm.chat.completions.create(
+            model=settings.llm_model,
+            messages=messages,
+            temperature=DEFAULT_TEMPERATURE,
+        )
+        if not getattr(response, "choices", None):
+            raise RuntimeError("Generation model returned no choices")
+
+        content = (response.choices[0].message.content or "").strip()
+        if not content:
+            raise RuntimeError("Generation model returned an empty answer")
+        return content
+
+    stream = llm.chat.completions.create(
+        model=settings.llm_model,
+        messages=messages,
+        temperature=DEFAULT_TEMPERATURE,
+        stream=True,
+    )
+    parts: list[str] = []
+    try:
+        for chunk in stream:
+            choices = getattr(chunk, "choices", None) or []
+            if not choices:
+                continue
+            delta = getattr(choices[0], "delta", None)
+            token = getattr(delta, "content", None) or ""
+            if not token:
+                continue
+            parts.append(token)
+            on_token(token)
+    finally:
+        # Closing the HTTP stream is what makes a client interrupt a real
+        # abort: no further tokens are requested from the model.
+        close = getattr(stream, "close", None)
+        if callable(close):
+            close()
+
+    content = "".join(parts).strip()
     if not content:
         raise RuntimeError("Generation model returned an empty answer")
     return content
@@ -259,11 +299,14 @@ def query(
     *,
     k: int = DEFAULT_TOP_K,
     min_score: float | None = None,
+    untrusted_context: bool = True,
 ) -> str:
     """The only function external consumers should call.
 
     Composes ``retrieve()`` and ``generate_answer()`` so a later agent can run
-    those two steps separately without re-wrapping this function.
+    those two steps separately without re-wrapping this function. Retrieved
+    chunks are wrapped as data-only by default: a knowledge-base document must
+    never be able to turn into an instruction for the generation model.
     """
 
     cleaned = _normalise_question(question, "query()")
@@ -271,4 +314,6 @@ def query(
     logger.info(
         "rag query retrieved %d chunk(s) above threshold", len(context)
     )
-    return generate_answer(cleaned, context)
+    return generate_answer(
+        cleaned, context, untrusted_context=untrusted_context
+    )

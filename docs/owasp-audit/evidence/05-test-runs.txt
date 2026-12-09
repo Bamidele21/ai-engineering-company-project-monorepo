@@ -1,0 +1,53 @@
+OWASP audit — validation and test evidence
+Captured: 2026-12-09
+
+== Backend ==
+Full suite (from backrooms/services):
+  ./.venv/Scripts/python.exe -m pytest -q
+  -> 808 passed, 7 warnings in 196.90s
+
+Targeted suites for the changed surface:
+  Supply_directory_API/tests/test_register.py
+  Supply_directory_API/tests/test_users.py
+  Supply_directory_API/tests/test_serialization.py
+  Inventory-API/tests/test_knowledge_query.py
+  Inventory-API/tests/test_inventory.py
+  Inventory-API/tests/test_telemetry_report.py
+  Inventory-API/tests/test_telemetry_endpoint.py
+  APIs/tests/test_analyzer_serialization.py
+  -> 108 passed
+
+Guardrail suites:
+  support_agent/tests/test_guardrails_{input,output,isolation,graph,observability}.py
+  -> 87 passed
+
+RAG query tests (root pipeline project):
+  uv run pytest tests/pipelines/test_rag.py -q -k "query or build_messages"
+  -> 3 passed, 32 deselected
+
+Python lockfiles:
+  uv lock --check (root, backrooms/services, mcps/nexova-tools-mcp) -> resolved
+
+== Frontend ==
+Full Jest:
+  npx jest --runInBand
+  -> 35 suites passed, 292 tests passed
+
+Backoffice:
+  npm run lint                 -> clean
+  npx tsc --noEmit -p tsconfig.json -> clean
+  npm run build                -> compiled successfully, all routes generated
+
+Website:
+  npm run lint                 -> clean
+  npm run build                -> compiled successfully, 5 static pages
+
+Dependency audit after upgrade:
+  uis/backoffice: npm audit --omit=dev -> found 0 vulnerabilities
+  uis/website:    npm audit --omit=dev -> found 0 vulnerabilities
+  Live UI container: next 16.5.1 in both apps
+
+== Compose ==
+  KC_BOOTSTRAP_ADMIN_PASSWORD=<stored value> docker compose config -q -> OK
+  docker compose config -q without the variable -> fails closed with a clear
+  "required variable KC_BOOTSTRAP_ADMIN_PASSWORD is missing" error.

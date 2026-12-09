@@ -1,0 +1,46 @@
+OWASP audit — server / network baseline evidence
+Captured: 2026-12-09T02:02:14Z
+
+== BEFORE: host-published ports (captured before remediation) ==
+nexova-monorepo-redis-1             0.0.0.0:6379->6379/tcp
+nexova-monorepo-qdrant-1            0.0.0.0:6333-6334->6333-6334/tcp
+nexova-monorepo-prefect-server-1    0.0.0.0:4200->4200/tcp
+nexova-monorepo-flower-1            0.0.0.0:5555->5555/tcp
+nexova-monorepo-keycloak-1          0.0.0.0:8090->8080/tcp
+GET  http://localhost:6333/collections -> 200   (Qdrant, no auth)
+GET  http://localhost:4200/api/health  -> 200   (Prefect, no auth)
+GET  http://localhost:5555/api/workers -> 200   (Flower, unauthenticated API)
+GET  http://localhost:8090/admin/       -> 302   (Keycloak login; compose default admin/admin)
+
+== AFTER: host-published ports ==
+nexova-monorepo-ui-1 0.0.0.0:3000-3001->3000-3001/tcp, [::]:3000-3001->3000-3001/tcp
+nexova-monorepo-analyzer-api-1 0.0.0.0:8002->8002/tcp, [::]:8002->8002/tcp
+nexova-monorepo-inventory-api-1 0.0.0.0:8001->8001/tcp, [::]:8001->8001/tcp
+nexova-monorepo-suppliers-api-1 0.0.0.0:8000->8000/tcp, [::]:8000->8000/tcp
+nexova-monorepo-keycloak-1 127.0.0.1:8090->8080/tcp
+nexova-monorepo-prefect-server-1 127.0.0.1:4200->4200/tcp
+nexova-monorepo-flower-1 127.0.0.1:5555->5555/tcp
+nexova-monorepo-redis-1 127.0.0.1:6379->6379/tcp
+nexova-monorepo-qdrant-1 127.0.0.1:6333-6334->6333-6334/tcp
+nexova-monorepo-mcp-server-1 0.0.0.0:8100->8100/tcp, [::]:8100->8100/tcp
+
+== AFTER: infrastructure endpoints ==
+GET  http://127.0.0.1:6333/collections -> 200 (loopback only)
+GET  http://127.0.0.1:4200/api/health -> 200 (loopback only)
+GET  http://127.0.0.1:5555/api/workers -> 401 (authentication required)
+POST http://127.0.0.1:8090/realms/master/protocol/openid-connect/token -> 200 (strong bootstrap password)
+
+== AFTER: compose fails closed without the Keycloak admin password ==
+error while interpolating services.keycloak.environment.KC_BOOTSTRAP_ADMIN_PASSWORD: required variable KC_BOOTSTRAP_ADMIN_PASSWORD is missing a value: KC_BOOTSTRAP_ADMIN_PASSWORD must be set
+docker compose config -q exit=1 (fail-closed, as intended)
+
+== AFTER: compose validates when the password is provided ==
+docker compose config -q: OK
+
+== AFTER: value persisted in .env (explicit one-time permission) ==
+docker compose config -q: OK
+
+== Keycloak development admin password ==
+Stored in backrooms/services/.runtime/keycloak-admin-password.txt (gitignored)
+and persisted in .env as KC_BOOTSTRAP_ADMIN_PASSWORD. The stack fails closed
+if it is missing.

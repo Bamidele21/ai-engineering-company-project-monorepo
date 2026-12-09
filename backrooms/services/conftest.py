@@ -31,6 +31,7 @@ os.environ.setdefault("JWT_EXPIRY_MINUTES", "30")
 os.environ.setdefault("PASSWORD_RESET_EXPIRY_MINUTES", "30")
 os.environ.setdefault("PASSWORD_RESET_URL", "http://localhost:3000/reset-password")
 os.environ.setdefault("RESEND_API_KEY", "test-api-key-for-pytest")
+os.environ.setdefault("REGISTRATION_INVITE_CODE", "test-invite-code")
 
 from fastapi.testclient import TestClient  # noqa: E402
 
@@ -81,7 +82,12 @@ def registered_user(client):
     password = "initial-password-123"
     response = client.post(
         "/users",
-        json={"email": email, "password": password, "name": "Test User"},
+        json={
+            "email": email,
+            "password": password,
+            "name": "Test User",
+            "invite_code": "test-invite-code",
+        },
     )
     assert response.status_code == 201
     return {"email": email, "password": password}
@@ -122,7 +128,13 @@ def email_sender(monkeypatch):
 def _register_with_role(client, email: str, password: str, role: str) -> dict:
     """Register a user and promote it to ``role`` via the service layer."""
     response = client.post(
-        "/users", json={"email": email, "password": password, "name": role.title()}
+        "/users",
+        json={
+            "email": email,
+            "password": password,
+            "name": role.title(),
+            "invite_code": "test-invite-code",
+        },
     )
     assert response.status_code == 201
     with get_db() as db:

@@ -10,6 +10,8 @@ from sqlmodel import Session
 
 from database import get_sql_session
 from services.cache import TtlCache
+from services.Supply_directory_API.auth.dependencies import get_current_user
+from services.Supply_directory_API.models import AuthenticatedUser
 
 from . import analysis
 from .catalog import EventValidationError, validate_event
@@ -133,6 +135,7 @@ def telemetry_report(
 	start_date: str | None = Query(default=None),
 	end_date: str | None = Query(default=None),
 	session: Session = Depends(get_sql_session),
+	_user: AuthenticatedUser = Depends(get_current_user),
 ) -> TelemetryReportResponse:
 	start, end = _resolve_period(start_date, end_date)
 	if start >= end:

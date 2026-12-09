@@ -138,7 +138,10 @@ def _is_throttled(key: str, ttl: float) -> bool:
 
 
 @router.get("/products", response_model=list[AssetRead])
-def list_products(session: Session = Depends(get_sql_session)) -> list[AssetRead]:
+def list_products(
+    session: Session = Depends(get_sql_session),
+    _user: AuthenticatedUser = Depends(get_current_user),
+) -> list[AssetRead]:
 	cached = _inventory_cache.get(PRODUCTS_CACHE_KEY)
 	if cached is not None:
 		return cached
@@ -174,7 +177,9 @@ def create_product(
 
 @router.get("/products/{asset_id}", response_model=AssetRead)
 def get_product(
-	asset_id: int, session: Session = Depends(get_sql_session)
+	asset_id: int,
+	session: Session = Depends(get_sql_session),
+	_user: AuthenticatedUser = Depends(get_current_user),
 ) -> AssetRead:
 	asset = _get_asset_or_404(session, asset_id)
 	stock = _stock_map(session)
@@ -508,7 +513,10 @@ def reject_direct_product_item_delete(
 
 
 @router.get("/orders", response_model=list[OrderRead])
-def list_orders(session: Session = Depends(get_sql_session)) -> list[OrderRead]:
+def list_orders(
+    session: Session = Depends(get_sql_session),
+    _user: AuthenticatedUser = Depends(get_current_user),
+) -> list[OrderRead]:
 	assets = {asset.id: asset for asset in session.exec(select(Asset)).all()}
 	orders: list[OrderRead] = []
 

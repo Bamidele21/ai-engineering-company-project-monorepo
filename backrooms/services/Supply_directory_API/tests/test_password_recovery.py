@@ -58,7 +58,12 @@ def check(name: str, condition: bool, detail: str = "") -> None:
 def _register(client: TestClient, email: str) -> None:
 	response = client.post(
 		"/users",
-		json={"email": email, "password": PASSWORD, "name": "Reset Tester"},
+		json={
+            "email": email,
+            "password": PASSWORD,
+            "name": "Reset Tester",
+            "invite_code": "test-invite-code",
+        },
 	)
 	check(f"register {email} returns 201", response.status_code == 201, str(response.text))
 
