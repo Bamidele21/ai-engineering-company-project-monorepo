@@ -40,6 +40,7 @@ export interface TokenResponse {
 export interface RegisterPayload {
   email: string;
   password: string;
+  inviteCode: string;
   name?: string;
   phone?: string;
   address?: string;

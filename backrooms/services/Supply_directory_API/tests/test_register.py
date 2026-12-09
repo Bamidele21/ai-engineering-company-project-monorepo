@@ -13,7 +13,12 @@ from services.Supply_directory_API.database import get_db, get_users_table
 
 
 def _register(client, email, password="valid-password-123", **extra):
-    payload = {"email": email, "password": password, **extra}
+    payload = {
+        "email": email,
+        "password": password,
+        "invite_code": "test-invite-code",
+        **extra,
+    }
     return client.post("/users", json=payload)
 
 
@@ -92,9 +97,55 @@ def test_register_rejects_empty_password(client):
 
 
 def test_register_rejects_missing_password(client):
-    response = client.post("/users", json={"email": "nopass@nexova.com"})
+    response = client.post(
+        "/users",
+        json={
+            "email": "nopass@nexova.com",
+            "invite_code": "test-invite-code",
+        },
+    )
     assert response.status_code == 422
 
 
 def test_register_rejects_invalid_email(client):
     assert _register(client, "not-an-email").status_code == 422
+
+
+# --- Registration access control -------------------------------------------
+
+
+def test_register_rejects_a_missing_invite_code(client):
+    response = client.post(
+        "/users", json={"email": "no-invite@nexova.com", "password": "valid-password-123"}
+    )
+    assert response.status_code == 403
+    assert "invite" in response.json()["detail"].lower()
+
+
+def test_register_rejects_an_incorrect_invite_code(client):
+    response = client.post(
+        "/users",
+        json={
+            "email": "bad-invite@nexova.com",
+            "password": "valid-password-123",
+            "invite_code": "not-the-code",
+        },
+    )
+    assert response.status_code == 403
+    assert "invite" in response.json()["detail"].lower()
+
+
+def test_register_is_closed_when_no_invite_code_is_configured(
+    client, monkeypatch
+):
+    monkeypatch.delenv("REGISTRATION_INVITE_CODE", raising=False)
+    response = client.post(
+        "/users",
+        json={
+            "email": "closed@nexova.com",
+            "password": "valid-password-123",
+            "invite_code": "anything",
+        },
+    )
+    assert response.status_code == 403
+    assert "disabled" in response.json()["detail"].lower()

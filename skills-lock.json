@@ -20,6 +20,13 @@
       "source": "anthropics/skills",
       "sourceType": "github"
     },
+    "owasp-security": {
+      "commit": "1ae29cb22518560e3625d77f2ae64f61647d9201",
+      "computedHash": "462278e17593469e65c60a860f724b7d1de94a8e8aed4f2326cffdad5f011ae8",
+      "skillPath": ".claude/skills/owasp-security/SKILL.md",
+      "source": "agamm/claude-code-owasp",
+      "sourceType": "github"
+    },
     "performance": {
       "computedHash": "06902ebc4a8b91bfb8d1a99a03f186f0535b03d1a776ef751206104ef9b86c4c",
       "skillPath": "skills/performance/SKILL.md",

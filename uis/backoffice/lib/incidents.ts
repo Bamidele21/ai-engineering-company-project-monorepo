@@ -6,6 +6,7 @@
 // the result (or the failure) from the same response.
 
 import { parseApiError } from "./api/errors";
+import { authorizedFetch } from "./auth/client";
 
 export type Analysis = {
   total: number;
@@ -34,7 +35,7 @@ export const DEFAULT_POLL_TIMEOUT_MS = 5 * 60 * 1000; // large CSVs take a while
 export async function analyzeIncident(file: File, apiUrl: string): Promise<string> {
   const formData = new FormData();
   formData.append("file", file);
-  const response = await fetch(`${apiUrl}/api/incidents/analyze`, {
+  const response = await authorizedFetch(`${apiUrl}/api/incidents/analyze`, {
     method: "POST",
     body: formData,
   });
@@ -49,7 +50,7 @@ export async function analyzeIncident(file: File, apiUrl: string): Promise<strin
 }
 
 export async function fetchTaskStatus(taskId: string, apiUrl: string): Promise<TaskStatus> {
-  const response = await fetch(`${apiUrl}/tasks/${taskId}`);
+  const response = await authorizedFetch(`${apiUrl}/tasks/${taskId}`);
   const payload = await response.json().catch(() => null);
   if (!response.ok || !payload) {
     throw new Error(parseApiError(payload, "The task status could not be read."));

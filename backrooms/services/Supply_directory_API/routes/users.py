@@ -1,3 +1,6 @@
+import os
+import secrets
+
 from fastapi import APIRouter, Depends, HTTPException, status
 
 from services.Supply_directory_API.auth.dependencies import get_current_user
@@ -27,6 +30,37 @@ router = APIRouter(prefix="/users", tags=["users"])
 # repo-root pipeline package (it is deployed independently).
 APPROVAL_DEPARTMENT_IDS = ("seleccion", "capacitacion", "soporte")
 
+REGISTRATION_INVITE_CODE_ENV = "REGISTRATION_INVITE_CODE"
+REGISTRATION_DISABLED_MESSAGE = (
+    "Public registration is disabled. Ask a Nexova administrator for an invite."
+)
+INVALID_INVITE_MESSAGE = "The registration invite code is not valid."
+
+
+def _require_registration_invite(payload: UserCreate) -> None:
+    """Fail closed: no invite code configured means no public registration.
+
+    Self-service signup used to grant a working account to anyone who could
+    reach the API. The invite code is an out-of-band staff secret, compared in
+    constant time and never persisted.
+    """
+
+    configured = (os.getenv(REGISTRATION_INVITE_CODE_ENV) or "").strip()
+    if not configured:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=REGISTRATION_DISABLED_MESSAGE,
+        )
+
+    supplied = (payload.invite_code or "").strip()
+    if not supplied or not secrets.compare_digest(
+        supplied.encode("utf-8"), configured.encode("utf-8")
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=INVALID_INVITE_MESSAGE,
+        )
+
 
 def _user_detail(user_id: int, user) -> UserDetail:
 	# ``uuid`` is internal and ``hashed_password`` must never leave the API.
@@ -42,6 +76,7 @@ def _require_owner_or_admin(current_user: AuthenticatedUser, user_id: int) -> No
 
 @router.post("", response_model=UserRegistrationResponse, status_code=201)
 def register(payload: UserCreate):
+	_require_registration_invite(payload)
 	try:
 		with get_db() as db:
 			user_id = create_user(db, payload)

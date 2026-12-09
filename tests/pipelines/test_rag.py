@@ -610,8 +610,9 @@ def test_query_composes_retrieve_and_generate(rag_env, monkeypatch):
         seen["min_score"] = min_score
         return context
 
-    def fake_generate(question, received_context):
+    def fake_generate(question, received_context, **kwargs):
         seen["context"] = received_context
+        seen["untrusted_context"] = kwargs.get("untrusted_context")
         return "MODEL OUTPUT"
 
     monkeypatch.setattr(pipeline_rag, "retrieve", fake_retrieve)
@@ -624,6 +625,7 @@ def test_query_composes_retrieve_and_generate(rag_env, monkeypatch):
     assert seen["question"] == "cost of training?"
     assert seen["min_score"] == 0.5
     assert seen["context"] is context
+    assert seen["untrusted_context"] is True
 
 
 def test_query_with_no_retrieval_passes_empty_context(rag_env, monkeypatch):
@@ -633,7 +635,7 @@ def test_query_with_no_retrieval_passes_empty_context(rag_env, monkeypatch):
     monkeypatch.setattr(
         pipeline_rag,
         "generate_answer",
-        lambda question, context: seen.setdefault("context", context)
+        lambda question, context, **kwargs: seen.setdefault("context", context)
         or "No information available.",
     )
 

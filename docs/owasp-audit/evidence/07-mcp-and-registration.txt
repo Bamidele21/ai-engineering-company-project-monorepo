@@ -1,0 +1,42 @@
+OWASP audit — MCP credential/scope rotation and invite-gated registration
+Captured: 2026-12-09 (live Docker Compose stack)
+
+== MCP agent identity (H-04) ==
+The committed realm now contains only the placeholder
+"${env.MCP_AGENT_CLIENT_SECRET}" (no real credential). The one-shot
+`keycloak-init` Compose service applies the real secret through the Keycloak
+Admin API and verifies the token.
+
+keycloak-init output:
+  nexova-agent secret rotated; granted scopes: incidents:read inventory:read
+  exit code: 0
+
+Verification from inside inventory-api (secret read from the process
+environment; never printed):
+  rotated secret token status: 200
+  granted scopes: incidents:read inventory:read
+  incidents:write present: False
+  old dev secret token status: 401
+  MCP whoami status: 200
+  MCP create_incident status (expected 403): 403
+  MCP create_incident error contains insufficient_scope: True
+
+Compose:
+  docker compose config -q -> OK
+  Compose now fails closed if MCP_AGENT_CLIENT_SECRET is unset.
+
+== Invite-gated registration (C-01 follow-up) ==
+Verification from inside suppliers-api (invite code read from the process
+environment; never printed):
+  registration without invite: 403
+  registration with invite: 201
+  login with invited account: 200
+  invited account inventory read: 200
+  temporary invited account cleanup: 200
+
+Remaining audit users in suppliers_db.json: 0.
+
+== Keycloak admin bootstrap (C-03 follow-up) ==
+`KC_BOOTSTRAP_ADMIN_PASSWORD` is now persisted in .env (permission granted for
+this one-time action) and the Compose file fails closed if it is missing.
+The stack was recreated successfully; `docker compose config -q` passes.

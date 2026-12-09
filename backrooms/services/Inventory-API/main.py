@@ -32,6 +32,7 @@ from fastapi.responses import JSONResponse
 from database import init_inventory_schema
 from routers.inventory import router as inventory_router
 from schemas import HealthResponse
+from services.security_headers import SecurityHeadersMiddleware
 from services.incidents.router import router as incidents_router
 from services.knowledge.router import router as knowledge_router
 from services.realtime.router import router as realtime_router
@@ -91,6 +92,7 @@ app.add_middleware(
 	allow_methods=["*"],
 	allow_headers=["*"],
 )
+app.add_middleware(SecurityHeadersMiddleware)
 
 app.include_router(inventory_router)
 app.include_router(telemetry_router)

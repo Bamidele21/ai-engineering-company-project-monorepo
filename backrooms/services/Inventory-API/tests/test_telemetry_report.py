@@ -40,8 +40,21 @@ def _insert(sqlite_engine, rows: list[dict]) -> None:
 		session.commit()
 
 
+_REPORT_HEADERS: dict[str, str] = {}
+
+
+@pytest.fixture(autouse=True)
+def _report_authenticated(auth_headers):
+	"""Every report request carries the same authenticated staff identity."""
+
+	_REPORT_HEADERS.clear()
+	_REPORT_HEADERS.update(auth_headers)
+
+
 def _get(client, params: dict | None = None):
-	return client.get("/telemetry/report", params=params or {})
+	return client.get(
+		"/telemetry/report", params=params or {}, headers=_REPORT_HEADERS
+	)
 
 
 def test_report_returns_all_three_metrics_for_an_explicit_window(
@@ -335,3 +348,8 @@ def test_report_database_failure_returns_503_and_is_not_cached(
 	assert failed.status_code == 503
 	assert succeeded.status_code == 200
 	assert calls["count"] == 2
+
+
+def test_report_requires_authentication(inventory_client):
+	response = inventory_client.get("/telemetry/report")
+	assert response.status_code == 401

@@ -99,6 +99,9 @@ class UserCreate(BaseModel):
 	name: str = ""
 	phone: str | None = None
 	address: str | None = None
+	# Staff registration is invite-only. The value is checked against
+	# REGISTRATION_INVITE_CODE and is never stored or echoed.
+	invite_code: str | None = Field(default=None, max_length=128)
 
 
 class UserUpdate(BaseModel):

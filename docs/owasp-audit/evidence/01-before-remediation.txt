@@ -1,0 +1,35 @@
+OWASP audit — before remediation
+Captured against the running Docker Compose stack on 2026-12-08/09 (UTC),
+before any code change. All urls are http://localhost:<port>.
+
+== Unauthenticated access (no Authorization header) ==
+GET  :8001/inventory/products              -> 200
+GET  :8001/inventory/orders                -> 200
+GET  :8001/telemetry/report                -> 200
+GET  :8002/tasks/dead-letter               -> 200
+POST :8001/knowledge/query                 -> 200
+GET  :6333/collections (Qdrant)            -> 200
+GET  :4200/api/health (Prefect)            -> 200
+GET  :5555/api/workers (Flower)            -> 200
+GET  :8090/admin/ (Keycloak)               -> 302 (login page; compose default admin/admin)
+
+== Self-service registration privilege test ==
+POST :8000/users (no invite code)          -> 201
+POST :8000/auth/login                      -> 200 (bearer token issued)
+
+Using the newly self-registered role=user account:
+GET  :8001/inventory/products              -> 200
+GET  :8001/inventory/orders                -> 200
+GET  :8001/telemetry/report                -> 200
+GET  :8001/rfp/tickets                     -> 200
+GET  :8001/api/incidents                   -> 200
+POST :8001/knowledge/query                 -> 200
+
+Impact: an external person could create an account with no verification and
+read internal inventory/order records, incidents, RFP tickets, telemetry, and
+query the internal knowledge-base LLM. The temporary account was deleted after
+the test; suppliers_db.json contains no audit user afterwards.
+
+== Note ==
+The original "before" outputs were captured interactively before the fixes.
+Commands to reproduce the post-fix state are in 02-after-remediation.txt.

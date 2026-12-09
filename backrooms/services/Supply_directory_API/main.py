@@ -13,6 +13,7 @@ BACKROOMS_ROOT = Path(__file__).resolve().parent.parent.parent
 if str(BACKROOMS_ROOT) not in sys.path:
 	sys.path.insert(0, str(BACKROOMS_ROOT))
 
+from services.security_headers import SecurityHeadersMiddleware
 from services.Supply_directory_API.models import HealthResponse
 from services.Supply_directory_API.routes.auth import router as auth_router
 from services.Supply_directory_API.routes.profiles import router as profiles_router
@@ -38,6 +39,7 @@ app.add_middleware(
 	allow_methods=["*"],
 	allow_headers=["*"],
 )
+app.add_middleware(SecurityHeadersMiddleware)
 
 app.include_router(suppliers_router)
 app.include_router(auth_router)

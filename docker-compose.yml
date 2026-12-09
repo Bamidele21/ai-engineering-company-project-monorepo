@@ -69,7 +69,7 @@ services:
       MCP_SERVER_URL: http://mcp-server:8100/mcp
       MCP_AGENT_TOKEN_URL: http://keycloak:8080/realms/nexova/protocol/openid-connect/token
       MCP_AGENT_CLIENT_ID: ${MCP_AGENT_CLIENT_ID:-nexova-agent}
-      MCP_AGENT_CLIENT_SECRET: ${MCP_AGENT_CLIENT_SECRET:-change-me-agent-secret}
+      MCP_AGENT_CLIENT_SECRET: ${MCP_AGENT_CLIENT_SECRET:?MCP_AGENT_CLIENT_SECRET must be set}
       MCP_AGENT_SCOPES: ${MCP_AGENT_SCOPES:-incidents:read inventory:read}
       MCP_AGENT_TIMEOUT_SECONDS: ${MCP_AGENT_TIMEOUT_SECONDS:-10.0}
       AGENT_ROUTING_LLM_DISABLED: ${AGENT_ROUTING_LLM_DISABLED:-}
@@ -103,10 +103,16 @@ services:
       - "8001"
       - --reload
     depends_on:
-      - prefect-server
-      - qdrant
-      - mcp-server
-      - redis
+      prefect-server:
+        condition: service_started
+      qdrant:
+        condition: service_started
+      mcp-server:
+        condition: service_started
+      keycloak-init:
+        condition: service_completed_successfully
+      redis:
+        condition: service_started
     networks:
       - nexova-net
 
@@ -118,14 +124,39 @@ services:
     command: ["start-dev", "--import-realm"]
     environment:
       KC_BOOTSTRAP_ADMIN_USERNAME: ${KC_BOOTSTRAP_ADMIN_USERNAME:-admin}
-      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_BOOTSTRAP_ADMIN_PASSWORD:-admin}
+      # Fail closed: never ship the well-known admin/admin pair. Set a strong
+      # value in .env (or the shell) before starting the stack.
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_BOOTSTRAP_ADMIN_PASSWORD:?KC_BOOTSTRAP_ADMIN_PASSWORD must be set}
       KC_HOSTNAME: ${KC_HOSTNAME_CONTAINER:-http://keycloak:8080}
       KC_HTTP_ENABLED: "true"
       KC_PROXY_HEADERS: xforwarded
+      # Consumed by the realm import's ${env.MCP_AGENT_CLIENT_SECRET}
+      # placeholder; the concrete value is never committed.
+      MCP_AGENT_CLIENT_SECRET: ${MCP_AGENT_CLIENT_SECRET:?MCP_AGENT_CLIENT_SECRET must be set}
     ports:
-      - "8090:8080"
+      # Ops-only port: loopback in development; front with TLS in production.
+      - "127.0.0.1:8090:8080"
     volumes:
       - ./mcps/nexova-tools-mcp/keycloak:/opt/keycloak/data/import:ro
+    networks:
+      - nexova-net
+
+  # One-shot bootstrap: the committed realm carries only the
+  # ${env.MCP_AGENT_CLIENT_SECRET} placeholder, so the real client secret is
+  # applied through the Admin API after the realm import. It also fixes the
+  # agent's default scopes to read-only. Dependents wait for completion.
+  keycloak-init:
+    image: python:3.13-slim
+    env_file:
+      - .env
+    environment:
+      KEYCLOAK_URL: http://keycloak:8080
+    volumes:
+      - ./mcps/nexova-tools-mcp/keycloak:/scripts:ro
+    command: ["python", "/scripts/rotate-agent-secret.py"]
+    depends_on:
+      - keycloak
+    restart: "no"
     networks:
       - nexova-net
 
@@ -164,8 +195,12 @@ services:
       MCP_DISCOVERY_DELAY_SECONDS: ${MCP_DISCOVERY_DELAY_SECONDS:-2.0}
       MCP_LOG_LEVEL: ${MCP_LOG_LEVEL:-INFO}
     depends_on:
-      - keycloak
-      - suppliers-api
+      keycloak:
+        condition: service_started
+      keycloak-init:
+        condition: service_completed_successfully
+      suppliers-api:
+        condition: service_started
     networks:
       - nexova-net
 
@@ -175,7 +210,8 @@ services:
       dockerfile: data/pipelines/Dockerfile
     command: prefect server start --host 0.0.0.0 --port 4200
     ports:
-      - "4200:4200"
+      # Internal workflow control plane: never expose it on a public interface.
+      - "127.0.0.1:4200:4200"
     volumes:
       - prefect-data:/root/.prefect
     networks:
@@ -230,7 +266,9 @@ services:
   redis:
     image: redis:7-alpine
     ports:
-      - "6379:6379"
+      # No authentication is configured on this dev broker, so it must stay on
+      # the loopback interface. Containers reach it over nexova-net as redis:6379.
+      - "127.0.0.1:6379:6379"
     # Broker for the async task queue. ``noeviction`` guarantees queued task
     # messages and results are never evicted under memory pressure.
     command: redis-server --maxmemory 256mb --maxmemory-policy noeviction
@@ -242,13 +280,15 @@ services:
   flower:
     image: mher/flower:2.0.1
     ports:
-      - "5555:5555"
+      # Local monitoring only. Keep it on loopback and access it over an SSH
+      # tunnel if the host is remote.
+      - "127.0.0.1:5555:5555"
     environment:
       CELERY_BROKER_URL: redis://redis:6379/0
       CELERY_RESULT_BACKEND: redis://redis:6379/0
-      # Flower 2.x requires auth on its API by default; this is a local
-      # development monitor, so expose the read API without credentials.
-      FLOWER_UNAUTHENTICATED_API: "true"
+      # Do not disable Flower's API authentication: an unauthenticated Flower
+      # API can read broker state and terminate/revoke tasks.
+      FLOWER_UNAUTHENTICATED_API: "false"
     depends_on:
       - redis
     networks:
@@ -261,8 +301,10 @@ services:
     # Pinned to match the qdrant-client major/minor line used by the RAG code.
     image: qdrant/qdrant:v1.20.0
     ports:
-      - "6333:6333" # REST API
-      - "6334:6334" # gRPC
+      # Vector store has no API key in development; loopback only. Run host
+      # indexing scripts locally; containers use qdrant:6333.
+      - "127.0.0.1:6333:6333" # REST API
+      - "127.0.0.1:6334:6334" # gRPC
     volumes:
       - qdrant-data:/qdrant/storage
     networks:

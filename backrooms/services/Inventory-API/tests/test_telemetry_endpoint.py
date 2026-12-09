@@ -7,6 +7,7 @@ from sqlalchemy import event, inspect, select
 from sqlmodel import Session
 
 import services.telemetry.router as telemetry_router_module
+from services.telemetry.models import MAX_EVENTS_PER_BATCH
 from services.telemetry.storage import telemetry_events_table
 
 
@@ -320,3 +321,11 @@ def test_receiver_logs_counts_without_payloads(inventory_client, caplog):
 	assert response.status_code == 200
 	assert "received=1 stored=1 rejected=0" in caplog.text
 	assert "/inventory/products" not in caplog.text
+
+
+def test_batch_larger_than_the_cap_is_rejected_before_parsing(inventory_client):
+	response = _post_batch(
+		inventory_client,
+		[_page_view() for _ in range(MAX_EVENTS_PER_BATCH + 1)],
+	)
+	assert response.status_code == 422

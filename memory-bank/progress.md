@@ -1,5 +1,41 @@
 # Progress
 
+# OWASP Top 10:2025 audit and critical remediation (2026-12-09)
+
+Scope changed:
+1. `docs/owasp-audit/owasp-top10-audit.md` (new) — full audit report: scope/inventory mapping, server/network baseline, OWASP Top 10:2025 + LLM 2026 + Agentic 2026 matrices, findings, remediation log, verification, residual risks, GDPR/FIPA/FCRA mapping.
+2. `docs/owasp-audit/evidence/` (new) — before/after live probes, prompt-injection test, server hardening, test runs, dependency audit.
+3. Backend access control — bearer auth added to `POST /knowledge/query`, `GET /inventory/products|products/{id}|orders`, all analyzer endpoints, and `GET /telemetry/report`; analyzer filename reduced to basename and logged with `%r`; frontend analyzer client uses `authorizedFetch`.
+4. Registration — `POST /users` is invite-only via `REGISTRATION_INVITE_CODE` (constant-time compare; closed with 403 when unset). `UserCreate` accepts a non-persisted `invite_code`; the backoffice register page collects it; shared test fixtures and registration tests updated.
+5. Telemetry — `MAX_EVENTS_PER_BATCH=500`; oversized batches return 422.
+6. RAG — `data.pipelines.rag.query()` now wraps retrieved context as untrusted data by default; direct endpoint also requires auth.
+7. Frontend dependencies — both Next.js apps upgraded from 16.3.0 to 16.5.1 (`eslint-config-next` aligned), lockfiles refreshed, UI container rebuilt with fresh anonymous volumes.
+8. Config — `docker-compose.yml` binds Redis/Qdrant/Prefect/Flower/Keycloak to `127.0.0.1`, re-enables Flower API auth, and requires `KC_BOOTSTRAP_ADMIN_PASSWORD` (fail-closed). `.env.example` documents the invite code and required Keycloak password.
+9. Headers — `backrooms/services/security_headers.py` added to all FastAPI apps; baseline headers/HSTS opt-in added to both Next configs.
+10. MCP identity — `mcps/nexova-tools-mcp/keycloak/realm-nexova.json` now uses `${env.MCP_AGENT_CLIENT_SECRET}` and read-only default scopes; `mcps/nexova-tools-mcp/keycloak/rotate-agent-secret.py` (new) and a one-shot `keycloak-init` Compose service rotate the secret through the Admin API and verify the token; `docker-compose.yml` requires the secret and waits for initialization.
+
+What changed:
+1. The three Critical findings are fixed: public self-registration no longer grants access; Next.js critical RCE advisories are gone; infrastructure control planes are no longer published on all interfaces and Keycloak no longer defaults to admin/admin.
+2. Three High unauthenticated-service findings (RAG, inventory reads, analyzer) and one Medium unauth telemetry report are fixed; authenticated staff access still works (live 200s).
+3. H-04 is fixed. The tracked realm now contains only `${env.MCP_AGENT_CLIENT_SECRET}` (no working credential), `nexova-agent` defaults to `incidents:read` + `inventory:read`, and a one-shot `keycloak-init` Compose service runs `rotate-agent-secret.py` after the realm import to apply the real secret through the Keycloak Admin API and verify the token. Verified: new secret 200, old dev secret 401, granted scopes read-only, MCP `create_incident` 403 `insufficient_scope`.
+4. The one-time permission was used to persist `KC_BOOTSTRAP_ADMIN_PASSWORD`, `REGISTRATION_INVITE_CODE`, and `MCP_AGENT_CLIENT_SECRET` in `.env`; runtime copies are in `backrooms/services/.runtime/` (gitignored). Invite-gated registration was verified live: 403 without code, 201 + login + inventory 200 with code; the temporary account was deleted.
+5. Keycloak was recreated with a strong random bootstrap password; Compose now fails closed without it. `docker compose config -q` passes with `.env`.
+
+Validation performed:
+1. Full backend suite from `backrooms/services`: `.venv/Scripts/python.exe -m pytest -q` → 808 passed.
+2. Targeted changed-surface suite → 108 passed; guardrail suites → 87 passed; RAG query tests → 3 passed.
+3. Frontend: `npx jest --runInBand` → 292 passed across 35 suites; backoffice and website `npm run build` and `npm run lint` clean; backoffice `tsc --noEmit` clean.
+4. Dependency audit: `npm audit --omit=dev` → 0 vulnerabilities in both apps; live UI container reports Next 16.5.1; `uv lock --check` OK in root, backend, and MCP projects.
+5. Live after-probes: all five protected endpoints return 401 unauth and 200 with a valid token; registration returns 403 without an invite; security headers present on 3000/3001/8000/8001; Flower API 401; `docker compose config -q` fails closed without the Keycloak password and passes with it.
+6. Protected paths `mcps/**` and `.env` were modified with the user's explicit one-time permission for H-04 and env persistence. `infra/**`, `data/raw/**`, and `CONTEXT.md` were untouched. No git commit was performed.
+
+Remaining risks / notes:
+1. Production still needs TLS/reverse proxy, host SSH/non-root/firewall evidence, LLM rate/cost budgets, security-event logging/alerting, RFP role separation (H-07), and untracking/rotating the dev user store (H-08).
+2. Application ports 3000/3001/8000/8001/8002 remain published for development; MCP 8100 remains published but is OAuth-protected.
+3. `REGISTRATION_INVITE_CODE` must be set in `.env` before onboarding staff; without it, all public registration is closed by design.
+4. The audit report records accepted limitations: no CV scoring API exists to run the white-text CV test; the RAG corpus is the company knowledge base, not a candidate database.
+5. H-08 (new): `backrooms/services/Supply_directory_API/suppliers_db.json` is tracked by git and contains real development-user PII plus a bcrypt hash. Untrack it, add it to `.gitignore`, rotate the exposed password, and treat the hash as compromised; removing it from the current tree does not erase history.
+
 # Real-time RFP notifications (RTS-1, required event only) (2026-12-08)
 
 Scope changed:

@@ -9,6 +9,7 @@ interface FieldErrors {
   email?: string;
   password?: string;
   confirmPassword?: string;
+  inviteCode?: string;
 }
 
 export default function RegisterPage() {
@@ -17,6 +18,7 @@ export default function RegisterPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [inviteCode, setInviteCode] = useState("");
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [address, setAddress] = useState("");
@@ -39,6 +41,9 @@ export default function RegisterPage() {
     if (confirmPassword !== password) {
       nextErrors.confirmPassword = "Passwords do not match.";
     }
+    if (!inviteCode.trim()) {
+      nextErrors.inviteCode = "The staff invite code is required.";
+    }
 
     setFieldErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) {
@@ -51,6 +56,7 @@ export default function RegisterPage() {
       await register({
         email: email.trim(),
         password,
+        inviteCode: inviteCode.trim(),
         name: name.trim(),
         phone: phone.trim(),
         address: address.trim(),
@@ -99,6 +105,26 @@ export default function RegisterPage() {
                 {fieldErrors.email}
               </span>
             ) : null}
+          </label>
+
+          <label className="grid gap-1.5 text-sm font-medium text-slate-700">
+            Staff invite code *
+            <input
+              type="text"
+              autoComplete="off"
+              value={inviteCode}
+              onChange={(event) => setInviteCode(event.target.value)}
+              className={inputClass}
+              required
+            />
+            {fieldErrors.inviteCode ? (
+              <span className="text-xs font-normal text-red-600">
+                {fieldErrors.inviteCode}
+              </span>
+            ) : null}
+            <span className="text-xs font-normal text-slate-500">
+              Ask your Nexova administrator for the current code.
+            </span>
           </label>
 
           <div className="grid gap-4 sm:grid-cols-2">

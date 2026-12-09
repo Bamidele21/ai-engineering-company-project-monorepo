@@ -1,0 +1,54 @@
+OWASP audit — after remediation
+Captured: 2026-12-09T02:01:16Z
+
+== Unauthenticated probe (all protected endpoints) ==
+GET http://localhost:8001/inventory/products -> 401
+GET http://localhost:8001/inventory/orders -> 401
+GET http://localhost:8001/telemetry/report -> 401
+GET http://localhost:8002/tasks/dead-letter -> 401
+POST http://localhost:8001/knowledge/query -> 401
+
+== Registration is closed without an invite code ==
+POST http://localhost:8000/users (no invite) -> 403
+{"detail":"Public registration is disabled. Ask a Nexova administrator for an invite."}
+== Authorized staff access still works (temporary test user, removed afterwards) ==
+token issued (length 119)
+GET http://localhost:8001/inventory/products -> 200
+GET http://localhost:8001/inventory/orders -> 200
+GET http://localhost:8001/telemetry/report -> 200
+GET http://localhost:8001/rfp/tickets -> 200
+GET http://localhost:8001/api/incidents -> 200
+POST http://localhost:8001/knowledge/query -> 200
+temporary user removed
+
+== Security headers ==
+-- :3000 --
+HTTP/1.1 200 OK
+X-Content-Type-Options: nosniff
+X-Frame-Options: DENY
+Referrer-Policy: strict-origin-when-cross-origin
+Permissions-Policy: camera=(), microphone=(), geolocation=()
+-- :3001 --
+HTTP/1.1 200 OK
+X-Content-Type-Options: nosniff
+X-Frame-Options: DENY
+Referrer-Policy: strict-origin-when-cross-origin
+Permissions-Policy: camera=(), microphone=(), geolocation=()
+-- :8000 --
+HTTP/1.1 200 OK
+x-content-type-options: nosniff
+x-frame-options: DENY
+referrer-policy: no-referrer
+permissions-policy: camera=(), microphone=(), geolocation=()
+-- :8001 --
+HTTP/1.1 200 OK
+x-content-type-options: nosniff
+x-frame-options: DENY
+referrer-policy: no-referrer
+permissions-policy: camera=(), microphone=(), geolocation=()
+-- :8002 --
+HTTP/1.1 404 Not Found
+x-content-type-options: nosniff
+x-frame-options: DENY
+referrer-policy: no-referrer
+permissions-policy: camera=(), microphone=(), geolocation=()

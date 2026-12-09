@@ -299,11 +299,14 @@ def query(
     *,
     k: int = DEFAULT_TOP_K,
     min_score: float | None = None,
+    untrusted_context: bool = True,
 ) -> str:
     """The only function external consumers should call.
 
     Composes ``retrieve()`` and ``generate_answer()`` so a later agent can run
-    those two steps separately without re-wrapping this function.
+    those two steps separately without re-wrapping this function. Retrieved
+    chunks are wrapped as data-only by default: a knowledge-base document must
+    never be able to turn into an instruction for the generation model.
     """
 
     cleaned = _normalise_question(question, "query()")
@@ -311,4 +314,6 @@ def query(
     logger.info(
         "rag query retrieved %d chunk(s) above threshold", len(context)
     )
-    return generate_answer(cleaned, context)
+    return generate_answer(
+        cleaned, context, untrusted_context=untrusted_context
+    )

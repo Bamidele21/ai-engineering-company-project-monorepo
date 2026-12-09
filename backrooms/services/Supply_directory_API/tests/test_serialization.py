@@ -90,7 +90,11 @@ def test_user_list_projection_is_slim(client, auth_headers):
 def test_registration_response_hides_credentials_and_email(client):
     response = client.post(
         "/users",
-        json={"email": "shape@nexova.com", "password": "valid-password-123"},
+        json={
+            "email": "shape@nexova.com",
+            "password": "valid-password-123",
+            "invite_code": "test-invite-code",
+        },
     )
     assert response.status_code == 201
 
