@@ -17,9 +17,33 @@ export interface ChatMessageState {
   text: string;
   status: ChatMessageStatus;
   sequence: number;
+  createdAt: number | null;
+  error?: string;
   proposal?: MemoryProposal | null;
   decision?: MemoryDecision | null;
   replaced?: boolean;
+}
+
+/** Mirrors the backend's inbound `MAX_TEXT_LENGTH` for the composer. */
+export const CHAT_MESSAGE_MAX_LENGTH = 2000;
+
+/**
+ * The backend's `error` codes that report a rejected frame or a busy session
+ * without failing the active answer. Every other code is treated as a
+ * failed generation, mirroring `ChatHub.fail_generation`.
+ */
+const RECOVERABLE_CHAT_ERRORS: ReadonlySet<string> = new Set([
+  "invalid_frame",
+  "unknown_event",
+  "empty_message",
+  "empty_new_input",
+  "message_too_long",
+  "session_mismatch",
+  "generation_in_progress",
+]);
+
+export function isRecoverableChatError(code: string): boolean {
+  return RECOVERABLE_CHAT_ERRORS.has(code);
 }
 
 export interface ChatState {
@@ -88,6 +112,14 @@ function asRecordOrNull(value: unknown): Record<string, unknown> | null {
   return isRecord(value) ? value : null;
 }
 
+function parseCreatedAt(value: unknown): number | null {
+  if (typeof value !== "string" || !value.trim()) {
+    return null;
+  }
+  const time = Date.parse(value);
+  return Number.isFinite(time) ? time : null;
+}
+
 function parseServerMessage(value: unknown): ChatMessageState | null {
   if (!isRecord(value)) {
     return null;
@@ -121,6 +153,7 @@ function parseServerMessage(value: unknown): ChatMessageState | null {
     text,
     status: status as ChatMessageStatus,
     sequence,
+    createdAt: parseCreatedAt(value.created_at),
     proposal: (proposal as MemoryProposal | null) ?? null,
     decision: (decision as MemoryDecision | null) ?? null,
   };
@@ -257,6 +290,7 @@ function updateMessage(
 export function applyChatEvent(
   state: ChatState,
   event: ChatServerEvent,
+  now: number = Date.now(),
 ): ChatState {
   switch (event.type) {
     case "session_snapshot": {
@@ -282,6 +316,7 @@ export function applyChatEvent(
             text: event.text,
             status: "completed",
             sequence: 0,
+            createdAt: now,
           },
         ],
       };
@@ -305,6 +340,7 @@ export function applyChatEvent(
             text: "",
             status: "streaming",
             sequence: 0,
+            createdAt: now,
           },
         ],
       };
@@ -329,6 +365,7 @@ export function applyChatEvent(
         ...message,
         text: event.answer,
         status: "completed",
+        error: undefined,
         replaced: event.replaced,
         proposal: event.memoryProposal ?? message.proposal,
         decision: event.memoryDecision ?? message.decision,
@@ -337,6 +374,7 @@ export function applyChatEvent(
       const next = updateMessage(state, event.messageId, (message) => ({
         ...message,
         status: "completed",
+        error: undefined,
       }));
       return {
         ...next,
@@ -350,6 +388,7 @@ export function applyChatEvent(
       const next = updateMessage(state, event.messageId, (message) => ({
         ...message,
         status: "interrupted",
+        error: undefined,
       }));
       return {
         ...next,
@@ -359,8 +398,21 @@ export function applyChatEvent(
             : next.activeMessageId,
       };
     }
-    case "error":
-      return { ...state, error: event.detail };
+    case "error": {
+      const activeId = state.activeMessageId;
+      if (!activeId || isRecoverableChatError(event.code)) {
+        return { ...state, error: event.detail };
+      }
+      // A fatal generation failure: keep the partial draft visible, mark the
+      // answer failed, and stop treating the turn as live so the next send
+      // starts a fresh user turn instead of an interrupt.
+      const next = updateMessage(state, activeId, (message) => ({
+        ...message,
+        status: "failed",
+        error: event.detail,
+      }));
+      return { ...next, activeMessageId: null, error: "" };
+    }
     default:
       return state;
   }
@@ -399,4 +451,26 @@ export function chatWebSocketUrl(
 
 export function isStreaming(state: ChatState): boolean {
   return state.activeMessageId !== null;
+}
+
+/**
+ * The user text that produced a failed answer, for the message's Resend
+ * control. The protocol has no regenerate event, so retrying means sending
+ * that text as a new user turn.
+ */
+export function findRetryText(
+  messages: readonly ChatMessageState[],
+  messageId: string,
+): string | null {
+  const index = messages.findIndex((message) => message.id === messageId);
+  if (index < 0 || messages[index].role !== "assistant") {
+    return null;
+  }
+  for (let cursor = index - 1; cursor >= 0; cursor -= 1) {
+    const message = messages[cursor];
+    if (message.role === "user") {
+      return message.text.trim() || null;
+    }
+  }
+  return null;
 }

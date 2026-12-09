@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useEffect, useRef } from "react";
 
 interface NavItem {
   href: string;
@@ -59,9 +60,18 @@ export function BackofficeShell({
   children,
 }: BackofficeShellProps) {
   const pathname = usePathname();
+  const navRef = useRef<HTMLElement>(null);
   const rootClassName = pageClassName
     ? `bo-shell ${pageClassName}`
     : "bo-shell";
+
+  // On the compact mobile nav, keep the current section in view instead of
+  // always showing the first few links.
+  useEffect(() => {
+    navRef.current
+      ?.querySelector<HTMLElement>(".bo-nav-link.active")
+      ?.scrollIntoView({ block: "nearest", inline: "center" });
+  }, [pathname]);
 
   return (
     <main className={rootClassName}>
@@ -73,7 +83,7 @@ export function BackofficeShell({
             <small>Operations studio</small>
           </span>
         </Link>
-        <nav aria-label="Backoffice navigation">
+        <nav ref={navRef} aria-label="Backoffice navigation">
           {NAV_ITEMS.map((item) => (
             <Link
               key={item.href}

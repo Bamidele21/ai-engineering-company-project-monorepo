@@ -1,224 +1,133 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 
-import {
-  APPROVE_MESSAGE,
-  REJECT_MESSAGE,
-  type MemoryDecision,
-  type MemoryProposal,
-} from "@/lib/assistant";
-import {
-  useAssistantChat,
-  type ChatConnectionStatus,
-} from "@/hooks/useAssistantChat";
-import type { ChatMessageState } from "@/lib/chat";
+import { useAssistantChat } from "@/hooks/useAssistantChat";
 
-const EXAMPLES = [
-  "Actually payroll tickets for retail clients now resolve in 24 hours, not 48.",
-  "The finance client always wants email confirmation before we close a ticket.",
-  "How long does payroll resolution take for retail clients now?",
-];
+import { AssistantWorkspaceBar } from "./AssistantWorkspaceBar";
+import { ChatComposer } from "./ChatComposer";
+import { ChatTranscript } from "./ChatTranscript";
 
-const CONNECTION_LABELS: Record<ChatConnectionStatus, string> = {
-  connecting: "Connecting…",
-  live: "Live",
-  reconnecting: "Reconnecting…",
-  offline: "Offline",
-  unauthorized: "Sign in required",
-};
+const INPUT_ID = "assistant-message";
 
-function messageClasses(message: ChatMessageState): string {
-  const classes = [
-    "assistant-message",
-    message.role === "user"
-      ? "assistant-message-user"
-      : "assistant-message-agent",
-  ];
-  if (message.status === "streaming") {
-    classes.push("assistant-message-streaming");
+function sendErrorMessage(
+  reason: "not-ready" | "socket-closed" | "no-session",
+): string {
+  switch (reason) {
+    case "not-ready":
+      return "The assistant is still connecting. Your draft is kept.";
+    case "socket-closed":
+      return "The connection dropped. Your draft is kept — try again in a moment.";
+    case "no-session":
+      return "The session hasn't started yet. Your draft is kept.";
   }
-  if (message.status === "interrupted") {
-    classes.push("assistant-message-interrupted");
-  }
-  if (message.status === "failed") {
-    classes.push("assistant-message-failed");
-  }
-  return classes.join(" ");
-}
-
-function MemoryProposalCard({
-  proposal,
-  decision,
-  disabled,
-  onReply,
-}: {
-  proposal: MemoryProposal | null | undefined;
-  decision: MemoryDecision | null | undefined;
-  disabled: boolean;
-  onReply: (text: string) => void;
-}) {
-  return (
-    <>
-      {proposal ? (
-        <div className="assistant-proposal">
-          <p>
-            <strong>Remember this for next time?</strong> {proposal.text}
-          </p>
-          <div className="assistant-actions">
-            <button
-              type="button"
-              onClick={() => onReply(APPROVE_MESSAGE)}
-              disabled={disabled}
-            >
-              Yes, remember
-            </button>
-            <button
-              type="button"
-              className="assistant-reject"
-              onClick={() => onReply(REJECT_MESSAGE)}
-              disabled={disabled}
-            >
-              No, discard
-            </button>
-          </div>
-        </div>
-      ) : null}
-
-      {decision ? (
-        <p className="assistant-decision">
-          Memory {decision.decision}
-          {decision.applied ? " and saved" : ""}.
-        </p>
-      ) : null}
-    </>
-  );
 }
 
 export function AssistantChat() {
-  const { messages, status, ready, isStreaming, error, sessionId, sendMessage } =
-    useAssistantChat();
-  const [input, setInput] = useState("");
+  const {
+    messages,
+    status,
+    ready,
+    isStreaming,
+    error,
+    sessionId,
+    sendMessage,
+    clearError,
+  } = useAssistantChat();
+  const [draft, setDraft] = useState("");
+  const [composerError, setComposerError] = useState("");
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const text = input;
-    setInput("");
-    sendMessage(text);
-  };
+  const sendRaw = useCallback(
+    (text: string): boolean => {
+      const result = sendMessage(text);
+      if (result.ok) {
+        setComposerError("");
+        return true;
+      }
+      if (result.reason !== "empty") {
+        setComposerError(sendErrorMessage(result.reason));
+      }
+      return false;
+    },
+    [sendMessage],
+  );
+
+  // Only an accepted composer send clears the draft. Proposal decisions and
+  // message retries send without touching whatever the user has typed.
+  const send = useCallback(
+    (text: string): boolean => {
+      const accepted = sendRaw(text);
+      if (accepted) {
+        setDraft("");
+      }
+      return accepted;
+    },
+    [sendRaw],
+  );
+
+  const handleDraftChange = useCallback((value: string) => {
+    setDraft(value);
+    setComposerError("");
+  }, []);
+
+  const handlePickSuggestion = useCallback((prompt: string) => {
+    setDraft(prompt);
+    setComposerError("");
+    requestAnimationFrame(() => {
+      const input = textareaRef.current;
+      if (!input) {
+        return;
+      }
+      input.focus();
+      input.setSelectionRange(prompt.length, prompt.length);
+    });
+  }, []);
+
+  const handleProposalReply = useCallback(
+    (text: string) => {
+      sendRaw(text);
+    },
+    [sendRaw],
+  );
+
+  const handleRetry = useCallback(
+    (text: string) => {
+      sendRaw(text);
+    },
+    [sendRaw],
+  );
 
   return (
-    <>
-      <section className="inventory-card inventory-form-card">
-        <header>
-          <h2>Talk to the support assistant</h2>
-          <small>Live streaming · Interrupt anytime · Approved memory</small>
-        </header>
-        <form onSubmit={handleSubmit}>
-          <label htmlFor="assistant-message" className="knowledge-question-label">
-            Message
-            <textarea
-              id="assistant-message"
-              className="knowledge-question"
-              value={input}
-              onChange={(event) => setInput(event.target.value)}
-              placeholder="Ask about a ticket, stock, or policy — or correct an answer mid-stream."
-              rows={3}
-              maxLength={2000}
-              disabled={!ready}
-            />
-          </label>
-          <div className="inventory-form-actions">
-            <button type="submit" disabled={!ready || !input.trim()}>
-              {isStreaming ? "Send & interrupt" : "Send"}
-            </button>
-            <span className="knowledge-counter">{input.length} / 2000</span>
-          </div>
-          {isStreaming ? (
-            <p className="assistant-stream-hint">
-              Sending a new message interrupts the current answer.
-            </p>
-          ) : null}
-        </form>
-        <div className="knowledge-examples" aria-label="Example messages">
-          {EXAMPLES.map((example) => (
-            <button
-              key={example}
-              type="button"
-              onClick={() => sendMessage(example)}
-              disabled={!ready}
-            >
-              {example}
-            </button>
-          ))}
+    <section className="assistant-workspace" aria-label="Support assistant">
+      <a className="assistant-skip" href={`#${INPUT_ID}`}>
+        Skip to message box
+      </a>
+      <AssistantWorkspaceBar sessionId={sessionId} status={status} />
+      <div className="assistant-workspace-body">
+        <ChatTranscript
+          messages={messages}
+          status={status}
+          isStreaming={isStreaming}
+          error={error}
+          onProposalReply={handleProposalReply}
+          onRetry={handleRetry}
+          onDismissError={clearError}
+          onPickSuggestion={handlePickSuggestion}
+        />
+        <div className="assistant-composer-wrap">
+          <ChatComposer
+            value={draft}
+            onChange={handleDraftChange}
+            onSend={send}
+            ready={ready}
+            isStreaming={isStreaming}
+            textareaRef={textareaRef}
+            inputId={INPUT_ID}
+            error={composerError}
+          />
         </div>
-      </section>
-
-      {error ? (
-        <p className="inventory-error" role="alert">
-          {error}
-        </p>
-      ) : null}
-
-      <section className="inventory-card assistant-card" aria-busy={isStreaming}>
-        <header>
-          <h2>Conversation</h2>
-          <small>
-            {sessionId ? `Session ${sessionId.slice(0, 8)}` : "New session"}
-          </small>
-        </header>
-        <p className="assistant-connection" role="status" aria-live="polite">
-          {CONNECTION_LABELS[status]}
-          {isStreaming ? " · responding…" : ""}
-        </p>
-
-        {messages.length === 0 ? (
-          <p className="knowledge-answer knowledge-answer-muted">
-            Start a conversation. If the assistant learns something worth
-            remembering, it will ask before saving it.
-          </p>
-        ) : (
-          <ol className="assistant-transcript" aria-live="off">
-            {messages.map((message) => (
-              <li key={message.id} className={messageClasses(message)}>
-                <span className="assistant-role">
-                  {message.role === "user" ? "You" : "Assistant"}
-                </span>
-                <p>
-                  {message.text}
-                  {message.status === "streaming" ? (
-                    <span
-                      className="assistant-stream-cursor"
-                      aria-hidden="true"
-                    />
-                  ) : null}
-                </p>
-
-                {message.status === "interrupted" ? (
-                  <span className="assistant-status">Interrupted</span>
-                ) : null}
-                {message.status === "failed" ? (
-                  <span className="assistant-status assistant-status-failed">
-                    Failed
-                  </span>
-                ) : null}
-                {message.replaced ? (
-                  <p className="assistant-reconciled">
-                    Final answer updated after verification.
-                  </p>
-                ) : null}
-
-                <MemoryProposalCard
-                  proposal={message.proposal}
-                  decision={message.decision}
-                  disabled={!ready}
-                  onReply={sendMessage}
-                />
-              </li>
-            ))}
-          </ol>
-        )}
-      </section>
-    </>
+      </div>
+    </section>
   );
 }

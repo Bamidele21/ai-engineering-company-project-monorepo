@@ -12,17 +12,20 @@ import {
 import { createChatSession, getChatSession } from "@/lib/chat-session";
 import { redirectToLogin } from "@/lib/auth/client";
 import { getToken } from "@/lib/auth/storage";
+import type { ChatConnectionStatus } from "@/lib/chat-status";
 import { INVENTORY_API_URL } from "@/lib/inventory";
 import { computeBackoffDelay } from "@/lib/realtime";
 
 const SESSION_KEY = "nexova.chat.session_id";
 
-export type ChatConnectionStatus =
-  | "connecting"
-  | "live"
-  | "reconnecting"
-  | "offline"
-  | "unauthorized";
+export type { ChatConnectionStatus } from "@/lib/chat-status";
+
+export type ChatSendResult =
+  | { ok: true }
+  | {
+      ok: false;
+      reason: "empty" | "not-ready" | "socket-closed" | "no-session";
+    };
 
 export interface AssistantChatController {
   messages: ChatState["messages"];
@@ -31,7 +34,8 @@ export interface AssistantChatController {
   isStreaming: boolean;
   error: string;
   sessionId: string | null;
-  sendMessage: (text: string) => void;
+  sendMessage: (text: string) => ChatSendResult;
+  clearError: () => void;
 }
 
 function readStoredSessionId(): string | null {
@@ -269,22 +273,22 @@ export function useAssistantChat(): AssistantChatController {
     };
   }, []);
 
-  const sendMessage = useCallback((raw: string) => {
+  const sendMessage = useCallback((raw: string): ChatSendResult => {
     const text = raw.trim();
     if (!text) {
-      return;
+      return { ok: false, reason: "empty" };
     }
 
     const socket = socketRef.current;
     const id = sessionIdRef.current;
-    if (
-      !socket ||
-      socket.readyState !== WebSocket.OPEN ||
-      !readyRef.current ||
-      !id
-    ) {
-      setConnectionError("The assistant is reconnecting. Please try again.");
-      return;
+    if (!id) {
+      return { ok: false, reason: "no-session" };
+    }
+    if (!socket || socket.readyState !== WebSocket.OPEN) {
+      return { ok: false, reason: "socket-closed" };
+    }
+    if (!readyRef.current) {
+      return { ok: false, reason: "not-ready" };
     }
 
     setConnectionError("");
@@ -295,7 +299,22 @@ export function useAssistantChat(): AssistantChatController {
           data: { session_id: id, new_input: text },
         }
       : { event: "user_message", data: { session_id: id, text } };
-    socket.send(JSON.stringify(frame));
+    try {
+      socket.send(JSON.stringify(frame));
+    } catch {
+      setConnectionError(
+        "The assistant is reconnecting. Your draft is kept — try again in a moment.",
+      );
+      return { ok: false, reason: "socket-closed" };
+    }
+    return { ok: true };
+  }, []);
+
+  const clearError = useCallback(() => {
+    setConnectionError("");
+    setState((current) =>
+      current.error ? { ...current, error: "" } : current,
+    );
   }, []);
 
   return {
@@ -306,5 +325,6 @@ export function useAssistantChat(): AssistantChatController {
     error: state.error || connectionError,
     sessionId,
     sendMessage,
+    clearError,
   };
 }

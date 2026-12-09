@@ -2285,3 +2285,46 @@ Remaining risks / notes:
 3. Each turn uses a fresh checkpoint thread; checkpoint retention/cleanup is out of scope.
 4. Interrupting a tool-only turn silences the UI and drops late events immediately; the underlying node may finish server-side and could still produce a memory proposal (rare).
 5. The JWT travels in the WebSocket query string, as the briefing requires. The application never logs message or token text, but uvicorn/proxy access logs should redact the query string in production; use WSS/HTTPS.
+
+# Assistant chat UI workshop (2026-12-08)
+
+Scope changed:
+
+1. `uis/backoffice/app/assistant/page.tsx` — dropped the tall hero and switched the route to `pageClassName="assistant-page"`.
+2. `uis/backoffice/components/assistant/` — rewrote `AssistantChat.tsx` as the container; added `AssistantWorkspaceBar`, `ChatTranscript`, `ChatMessage`, `ChatComposer`, `ChatStatus`, `ChatEmptyState`, `AssistantMarkdown`, and `icons`.
+3. `uis/backoffice/hooks/` — `useAssistantChat` now returns `ChatSendResult` and `clearError`; added `useSmoothText` and `usePrefersReducedMotion`.
+4. `uis/backoffice/lib/` — `chat.ts` gained `createdAt`, fatal-error handling, `findRetryText`, and `CHAT_MESSAGE_MAX_LENGTH`; added `chat-status`, `chat-time`, `chat-composer`, `smooth-text`, `clipboard`, and `chat-links`.
+5. `uis/backoffice/app/globals.css` — replaced the old assistant block with the full-height workspace, compact bar, bubbles, statuses, composer, markdown, link dialog, responsive nav, focus, and reduced-motion rules.
+6. `uis/backoffice/components/backoffice/BackofficeShell.tsx` — scrolls the active mobile nav item into view.
+7. `jest.config.js`, `jest.setup.js`, `uis/backoffice/test/mocks/` — split Jest into `unit` (node) and `backoffice-ui` (jsdom) projects with a backoffice `@/` mapper, React de-duplication, and Streamdown / stick-to-bottom mocks.
+8. `package.json`, `package-lock.json`, `uis/backoffice/package.json`, `uis/backoffice/package-lock.json` — added `streamdown@2.7.0`, `use-stick-to-bottom@1.1.6`, and the jsdom/RTL test toolchain.
+
+Skills applied: `agent-chat-ui` (WORK, STREAMING, COMPOSER, MOTION), `frontend-design`, `accessibility`, `reusable-ui-components`, and `vercel-react-best-practices`.
+
+What changed:
+
+1. The chat is now a bounded workspace with a 52rem centered column, an internal scroll area, and a composer pinned below it; the compact teal bar carries the session id and live status. The old page hero was removed. A translated skip link opens the composer, and the floating account pill gets reserved bottom clearance.
+2. User turns render as right-aligned mint bubbles; assistant answers render full-width through Streamdown, with safe markdown (lists, tables, code, links), a status line, timestamps, copy, and Resend for failed answers. Memory proposals use a decision card with an approved/discarded outcome.
+3. Streaming is paced by an adaptive character buffer; the status line shows thinking/responding/reconnecting/offline, the transcript sticks to the bottom, and a latest-message button returns after the reader scrolls away.
+4. The composer auto-grows, sends on Enter, keeps Shift+Enter for newlines, ignores IME composition, and keeps the draft when a send is refused. Empty-state suggestions fill the composer instead of sending.
+5. The reducer now stamps live messages with `createdAt`, keeps snapshot `created_at`, and turns fatal `error` events into a failed answer (partial text preserved, active turn cleared, inline alert + Resend) while recoverable protocol errors only surface in the transcript notice.
+6. Markdown links use Streamdown's hardened rehype pipeline; external http(s) links require a confirmation showing the full address, same-site/mail/tel links open directly, and unsafe schemes are blocked and rendered as text.
+
+Validation performed:
+
+1. `npx tsc --noEmit` in `uis/backoffice` passed.
+2. `npm run lint` in `uis/backoffice` passed.
+3. `npm run build` in `uis/backoffice` passed; `/assistant` is generated.
+4. `npx jest --runInBand` from the repository root passed: 292 tests across 35 suites in the `unit` and `backoffice-ui` projects.
+5. Live Docker verification: rebuilt and recreated the UI (`docker compose up -d --build --renew-anon-volumes ui`); `/assistant` returned 200. Headless Chromium logged in, confirmed a suggestion fills the composer, sent a question, received a streamed answer, captured desktop and 390x844 mobile screenshots, rendered a markdown preview with lists/table/code, opened the external-link confirmation, and reported zero console errors.
+6. The temporary preview route and disposable test account were removed; `suppliers_db.json` was restored from the pre-test backup, and generated `__pycache__` changes were reverted.
+
+Test exemption: the CSS and responsive visual rules are presentation-only and exempt under `.agents/rules/test-coverage.md`; the functional reducer, composer, message, transcript, markdown-wrapper, and hook behaviour is covered by the new unit and jsdom tests.
+
+Remaining risks / notes:
+
+1. Streamdown loads in the `/assistant` bundle; syntax highlighting (`@streamdown/code`) was intentionally not added. If code-heavy answers become common, lazy-load the highlighter.
+2. Retry is labelled **Resend** because the protocol has no regenerate event; it creates a new user turn and the echo appears again. A true regenerate needs a backend contract addition.
+3. Smooth-text updates the active answer per animation frame. It is isolated to the streaming message, but a low-end device may need the per-character fade disabled before the pacing.
+4. The `100dvh` workspace plus the fixed account pill was verified at desktop and 390x844; iOS keyboard/visual-viewport behaviour and very short laptop heights still need a real-device check.
+5. No backend or protocol changes were made. Stop-without-sending, new-conversation, history/search, attachments, and queueing remain out of scope for this pass.

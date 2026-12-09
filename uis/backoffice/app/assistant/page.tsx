@@ -10,24 +10,8 @@ export default function SupportAssistantPage() {
       title="Support assistant"
       initials="SA"
       connectedLabel="Agent memory · MCP tools · RAG"
+      pageClassName="assistant-page"
     >
-      <section className="inventory-hero">
-        <div>
-          <p>08 / Support assistant</p>
-          <h2>Remember what matters, forget what doesn&apos;t.</h2>
-          <span>
-            Ask about tickets, stock, or Nexova policy. When a correction or a
-            recurring client preference is worth keeping, the assistant proposes
-            it and waits for your explicit approval before saving it.
-          </span>
-        </div>
-        <b>
-          NEX
-          <br />
-          AIDE
-        </b>
-      </section>
-
       <AssistantChat />
     </BackofficeShell>
   );

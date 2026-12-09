@@ -4,7 +4,10 @@ import {
   EMPTY_CHAT_STATE,
   applyChatEvent,
   chatWebSocketUrl,
+  findRetryText,
+  isRecoverableChatError,
   parseChatServerEvent,
+  type ChatMessageState,
   type ChatState,
 } from "../chat";
 
@@ -285,5 +288,145 @@ describe("applyChatEvent", () => {
       messageId: "msg_a",
     });
     expect(state.error).toBe("");
+  });
+
+  it("marks a fatal error on the active answer and stops streaming", () => {
+    let state = streamingState();
+    state = applyChatEvent(state, {
+      type: "token_chunk",
+      sessionId: "chat_1",
+      token: "partial",
+      sequence: 1,
+    });
+    state = applyChatEvent(state, {
+      type: "error",
+      sessionId: "chat_1",
+      code: "agent_unavailable",
+      detail: "The support assistant is unavailable right now.",
+    });
+
+    expect(state.activeMessageId).toBeNull();
+    expect(state.messages[0].status).toBe("failed");
+    expect(state.messages[0].text).toBe("partial");
+    expect(state.messages[0].error).toMatch(/unavailable/);
+    expect(state.error).toBe("");
+  });
+
+  it("leaves the active answer alone for a recoverable protocol error", () => {
+    let state = streamingState();
+    state = applyChatEvent(state, {
+      type: "error",
+      sessionId: "chat_1",
+      code: "generation_in_progress",
+      detail: "A response is already being generated.",
+    });
+
+    expect(state.activeMessageId).toBe("msg_a");
+    expect(state.messages[0].status).toBe("streaming");
+    expect(state.error).toMatch(/already being generated/);
+  });
+
+  it("stamps live user and assistant messages with the injected time", () => {
+    const now = 1_760_000_000_000;
+    let state = applyChatEvent(
+      EMPTY_CHAT_STATE,
+      { type: "user_message", sessionId: "chat_1", text: "hello" },
+      now,
+    );
+    state = applyChatEvent(
+      state,
+      { type: "generation_started", sessionId: "chat_1", messageId: "msg_a" },
+      now + 5,
+    );
+
+    expect(state.messages[0].createdAt).toBe(now);
+    expect(state.messages[1].createdAt).toBe(now + 5);
+  });
+});
+
+describe("created_at parsing", () => {
+  it("keeps a valid snapshot timestamp", () => {
+    const event = parseChatServerEvent({
+      event: "session_snapshot",
+      data: { session_id: "chat_1", messages: [snapshotMessage()] },
+    });
+
+    expect(
+      event?.type === "session_snapshot"
+        ? event.messages[0].createdAt
+        : undefined,
+    ).toBe(Date.parse("2026-12-08T10:00:00Z"));
+  });
+
+  it("accepts a message with a missing or invalid timestamp", () => {
+    for (const created_at of [undefined, "not-a-date", 42]) {
+      const event = parseChatServerEvent({
+        event: "session_snapshot",
+        data: {
+          session_id: "chat_1",
+          messages: [snapshotMessage({ created_at })],
+        },
+      });
+      expect(event?.type).toBe("session_snapshot");
+      if (event?.type === "session_snapshot") {
+        expect(event.messages[0].createdAt).toBeNull();
+      }
+    }
+  });
+});
+
+describe("findRetryText", () => {
+  const messages: ChatMessageState[] = [
+    {
+      id: "u1",
+      role: "user",
+      text: "  first question  ",
+      status: "completed",
+      sequence: 0,
+      createdAt: null,
+    },
+    {
+      id: "a1",
+      role: "assistant",
+      text: "",
+      status: "failed",
+      sequence: 0,
+      createdAt: null,
+    },
+    {
+      id: "u2",
+      role: "user",
+      text: "second question",
+      status: "completed",
+      sequence: 0,
+      createdAt: null,
+    },
+    {
+      id: "a2",
+      role: "assistant",
+      text: "",
+      status: "failed",
+      sequence: 0,
+      createdAt: null,
+    },
+  ];
+
+  it("walks back to the preceding user message", () => {
+    expect(findRetryText(messages, "a2")).toBe("second question");
+    expect(findRetryText(messages, "a1")).toBe("first question");
+  });
+
+  it("returns null for a user row or an unknown id", () => {
+    expect(findRetryText(messages, "u1")).toBeNull();
+    expect(findRetryText(messages, "missing")).toBeNull();
+  });
+});
+
+describe("isRecoverableChatError", () => {
+  it("separates protocol errors from failed generations", () => {
+    expect(isRecoverableChatError("generation_in_progress")).toBe(true);
+    expect(isRecoverableChatError("message_too_long")).toBe(true);
+    expect(isRecoverableChatError("agent_unavailable")).toBe(false);
+    expect(isRecoverableChatError("internal_error")).toBe(false);
   });
 });
