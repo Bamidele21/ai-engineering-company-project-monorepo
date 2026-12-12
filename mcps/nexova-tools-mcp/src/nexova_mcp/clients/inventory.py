@@ -13,6 +13,7 @@ import httpx
 
 from ..config import Settings
 from ..errors import ErrorCode, ToolError
+from .auth import ServiceTokenProvider
 
 DEFAULT_TIMEOUT = 5.0
 
@@ -26,25 +27,49 @@ class InventoryClient:
         *,
         timeout: float = DEFAULT_TIMEOUT,
         transport: httpx.BaseTransport | None = None,
+        auth: ServiceTokenProvider | None = None,
+        owns_auth: bool = False,
     ) -> None:
         self._client = httpx.Client(
             base_url=base_url.rstrip("/"),
             timeout=timeout,
             transport=transport,
         )
+        # Inventory reads are authenticated with the same application JWT as
+        # the Incidents Manager; a shared provider avoids a second login.
+        self._auth = auth
+        self._owns_auth = owns_auth
 
     @classmethod
     def from_settings(
-        cls, settings: Settings, *, transport: httpx.BaseTransport | None = None
+        cls,
+        settings: Settings,
+        *,
+        transport: httpx.BaseTransport | None = None,
+        auth: ServiceTokenProvider | None = None,
     ) -> "InventoryClient":
+        owns_auth = auth is None
+        if auth is None:
+            auth = ServiceTokenProvider(
+                settings.service_login_url,
+                service_email=settings.service_email,
+                service_password=settings.service_password,
+                service_token=settings.service_token,
+                timeout=settings.tool_timeout_seconds,
+                transport=transport,
+            )
         return cls(
             settings.inventory_api_url,
             timeout=settings.tool_timeout_seconds,
             transport=transport,
+            auth=auth,
+            owns_auth=owns_auth,
         )
 
     def close(self) -> None:
         self._client.close()
+        if self._owns_auth and self._auth is not None:
+            self._auth.close()
 
     def __enter__(self) -> "InventoryClient":
         return self
@@ -52,9 +77,9 @@ class InventoryClient:
     def __exit__(self, *exc_info: Any) -> None:
         self.close()
 
-    def _get(self, path: str) -> httpx.Response:
+    def _request(self, path: str, headers: dict[str, str]) -> httpx.Response:
         try:
-            response = self._client.get(path)
+            return self._client.get(path, headers=headers)
         except httpx.TimeoutException as error:
             raise ToolError(
                 ErrorCode.UPSTREAM_UNAVAILABLE, "Inventory service timed out."
@@ -63,6 +88,21 @@ class InventoryClient:
             raise ToolError(
                 ErrorCode.UPSTREAM_UNAVAILABLE, "Inventory service is unavailable."
             ) from error
+
+    def _get(self, path: str) -> httpx.Response:
+        headers: dict[str, str] = {}
+        if self._auth is not None:
+            headers["Authorization"] = f"Bearer {self._auth.token()}"
+
+        response = self._request(path, headers)
+        if (
+            response.status_code == 401
+            and self._auth is not None
+            and not self._auth.is_static
+        ):
+            # The cached token expired or was revoked: refresh once and retry.
+            headers["Authorization"] = f"Bearer {self._auth.refresh()}"
+            response = self._request(path, headers)
 
         if response.status_code >= 500:
             raise ToolError(
