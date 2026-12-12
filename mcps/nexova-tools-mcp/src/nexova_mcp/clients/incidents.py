@@ -9,17 +9,15 @@ application JWT, so this client logs in once with a configured service account
 
 from __future__ import annotations
 
-import threading
-import time
 from typing import Any
 
 import httpx
 
 from ..config import Settings
 from ..errors import ErrorCode, ToolError
+from .auth import ServiceTokenProvider
 
 DEFAULT_TIMEOUT = 5.0
-TOKEN_SAFETY_MARGIN_SECONDS = 60
 
 
 class IncidentsClient:
@@ -45,13 +43,20 @@ class IncidentsClient:
         # The manager's API and the login endpoint can live on different hosts
         # (incidents on the Inventory API, /auth/login on the Supply Directory
         # API). Default to the API base for standalone use.
-        self._login_url = login_url or f"{stripped_base}/auth/login"
-        self._service_email = service_email
-        self._service_password = service_password
-        self._static_token = service_token
-        self._token: str | None = service_token
-        self._token_expires_at = 0.0
-        self._lock = threading.Lock()
+        self._auth = ServiceTokenProvider(
+            login_url or f"{stripped_base}/auth/login",
+            service_email=service_email,
+            service_password=service_password,
+            service_token=service_token,
+            timeout=timeout,
+            transport=transport,
+        )
+
+    @property
+    def token_provider(self) -> ServiceTokenProvider:
+        """Shared auth used by sibling clients (e.g. inventory) on the same JWT."""
+
+        return self._auth
 
     @classmethod
     def from_settings(
@@ -69,74 +74,13 @@ class IncidentsClient:
 
     def close(self) -> None:
         self._client.close()
+        self._auth.close()
 
     def __enter__(self) -> "IncidentsClient":
         return self
 
     def __exit__(self, *exc_info: Any) -> None:
         self.close()
-
-    # --- service authentication -------------------------------------------
-
-    def _login(self) -> None:
-        if not (self._service_email and self._service_password):
-            raise ToolError(
-                ErrorCode.UPSTREAM_UNAVAILABLE,
-                "Incidents service credentials are not configured on the MCP server.",
-            )
-        try:
-            response = self._client.post(
-                self._login_url,
-                json={
-                    "email": self._service_email,
-                    "password": self._service_password,
-                },
-            )
-        except httpx.TimeoutException as error:
-            raise ToolError(
-                ErrorCode.UPSTREAM_UNAVAILABLE,
-                "Incidents service timed out during service login.",
-            ) from error
-        except httpx.RequestError as error:
-            raise ToolError(
-                ErrorCode.UPSTREAM_UNAVAILABLE,
-                "Incidents service is unavailable during service login.",
-            ) from error
-
-        if response.status_code != 200:
-            raise ToolError(
-                ErrorCode.UPSTREAM_UNAVAILABLE,
-                "Incidents service rejected the configured service credentials.",
-            )
-
-        payload = self._json(response)
-        token = payload.get("access_token") if isinstance(payload, dict) else None
-        if not token:
-            raise ToolError(
-                ErrorCode.UPSTREAM_UNAVAILABLE,
-                "Incidents service returned an invalid login response.",
-            )
-
-        expires_in = payload.get("expires_in") or 3600
-        try:
-            expires_in = int(expires_in)
-        except (TypeError, ValueError):
-            expires_in = 3600
-
-        self._token = str(token)
-        self._token_expires_at = time.monotonic() + max(
-            30, expires_in - TOKEN_SAFETY_MARGIN_SECONDS
-        )
-
-    def _service_token(self) -> str:
-        if self._static_token:
-            return self._static_token
-        with self._lock:
-            if self._token and time.monotonic() < self._token_expires_at:
-                return self._token
-            self._login()
-            assert self._token is not None
-            return self._token
 
     # --- HTTP -------------------------------------------------------------
 
@@ -148,16 +92,13 @@ class IncidentsClient:
         json: dict[str, Any] | None = None,
         params: dict[str, Any] | None = None,
     ) -> httpx.Response:
-        token = self._service_token()
+        token = self._auth.token()
         headers = {"Authorization": f"Bearer {token}"}
         response = self._request(method, path, headers=headers, json=json, params=params)
 
-        if response.status_code == 401 and not self._static_token:
+        if response.status_code == 401 and not self._auth.is_static:
             # The cached token expired or was revoked: refresh once and retry.
-            with self._lock:
-                self._token = None
-                self._login()
-                token = self._token
+            token = self._auth.refresh()
             headers["Authorization"] = f"Bearer {token}"
             response = self._request(
                 method, path, headers=headers, json=json, params=params

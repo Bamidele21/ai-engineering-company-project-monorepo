@@ -213,9 +213,9 @@ authenticated staff.
 The agent authenticates to the MCP server separately with a Keycloak
 client-credentials token (`MCP_AGENT_CLIENT_ID` / `MCP_AGENT_CLIENT_SECRET`,
 `MCP_AGENT_SCOPES`). The MCP server validates it with `mcpauth`, enforces the
-per-tool scopes, and calls the Incidents API with its own service account
-(`MCP_SERVICE_EMAIL` / `MCP_SERVICE_PASSWORD`). The app JWT and the MCP OAuth
-token are separate trust domains.
+per-tool scopes, and calls the Incidents and inventory APIs with its own service
+account (`MCP_SERVICE_EMAIL` / `MCP_SERVICE_PASSWORD`). The app JWT and the MCP
+OAuth token are separate trust domains.
 
 ## Tracing
 

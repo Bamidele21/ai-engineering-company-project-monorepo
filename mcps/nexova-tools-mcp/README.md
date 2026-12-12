@@ -251,12 +251,12 @@ Tokens, passwords, and free-text PII are never logged.
    registration policy; otherwise use the pre-registered
    `nexova-mcp-playground` client and request the tool scopes explicitly (the
    metadata advertises `scopes_supported`).
-6. The MCP server calls the Incidents API with a service account
-   (`MCP_SERVICE_EMAIL` / `MCP_SERVICE_PASSWORD`, or a static
+6. The MCP server calls the Incidents API and the inventory API with a service
+   account (`MCP_SERVICE_EMAIL` / `MCP_SERVICE_PASSWORD`, or a static
    `MCP_SERVICE_TOKEN`). The manager's API is mounted on the Inventory API
    (8001), but `/auth/login` is served by the Supply Directory API (8000), so
-   `MCP_SERVICE_LOGIN_URL` is separate. Inventory GETs are public today, so no
-   token is sent there.
+   `MCP_SERVICE_LOGIN_URL` is separate. Inventory reads require the same
+   application JWT, and both clients share one cached service token.
 
 ## Environment variables
 
@@ -269,8 +269,8 @@ Tokens, passwords, and free-text PII are never logged.
 | `MCP_INVENTORY_API_URL` | `http://localhost:8001` | Inventory API base URL |
 | `MCP_INCIDENTS_API_URL` | `http://localhost:8001` | Incidents API base URL |
 | `MCP_SERVICE_LOGIN_URL` | `http://localhost:8000/auth/login` | App login endpoint (Supply Directory API; shares `JWT_SECRET_KEY` with incidents) |
-| `MCP_SERVICE_EMAIL` / `MCP_SERVICE_PASSWORD` | — | Incidents API service login |
-| `MCP_SERVICE_TOKEN` | — | Static Incidents API token override |
+| `MCP_SERVICE_EMAIL` / `MCP_SERVICE_PASSWORD` | — | Service login for the Incidents and inventory APIs |
+| `MCP_SERVICE_TOKEN` | — | Static app JWT override for both APIs |
 | `MCP_TOOL_TIMEOUT_SECONDS` | `5.0` | Downstream call deadline |
 | `MCP_DISCOVERY_ATTEMPTS` | `10` | OIDC discovery retries at startup |
 | `MCP_DISCOVERY_DELAY_SECONDS` | `2.0` | Delay between discovery retries |

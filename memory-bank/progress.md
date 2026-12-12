@@ -1,5 +1,31 @@
 # Progress
 
+# AI pitch kit — talking points, demo prompts, HTML visual guides (2026-12-08)
+
+Scope changed:
+1. `docs/pitch/pitch-talking-points.md` (new) — timed 5-minute script mapped to the `ai-pitch.md` rubric (hook, problem, solution + demo, engineering decisions, Q&A scaffolds), grounded in `CONTEXT.md`.
+2. `docs/pitch/demo-prompts.md` (new) — `/assistant` prompt pack with expected results, on-camera narration, and live-data fallbacks.
+3. `docs/pitch/visuals/` (new) — `base.css`, `index.html`, `agent-architecture.html`, `agent-flow.html`, `tech-stack.html`, `demo-storyboard.html` (standalone 16:9, no build step).
+
+What changed:
+1. Captured the confirmed pitch direction: hero system is the first-line support agent (`uis/backoffice` → `/assistant`); visuals are audience-facing 16:9 slides; content in English; Q&A left as fill-in scaffolds.
+2. The script uses real Nexova facts (30 support agents under Roberto Díaz; ~48h resolution vs a 24h SLA; ~40% deflection target; Spain/Miami, bilingual) and each rubric acceptance item is tracked in a checklist.
+3. Demo prompts map to captured evidence: RAG price ($6,200), policy guardrail (22% / Marcos Ibáñez), live inventory (Ergonomic mouse, 30 units at Valencia), incident status (captured UUID), clarification (ticket 482), the approval-gated memory cycle, guardrail blocks, and an optional multi-source compose.
+4. Visuals reuse the live backoffice palette (navy/ink/teal/mint/orange) so they sit beside the product without a clash; the storyboard is keyboard-navigable with a progress bar and print-to-PDF.
+5. Audience-facing revision (same day): the visuals address the viewer, not the presenter. Presenter cues, timings, checklists, Q&A scaffolds, and internal doc/file references were removed from the HTML; `demo-storyboard.html` was rewritten as a five-capability walkthrough with example question/answer exchanges (grounded answers, live lookups, memory with permission, honest limits, scope). The two markdown files remain the private presenter script.
+6. `index.html` now opens with the first talking point as an audience visual: the 48h-actual vs 24h-committed SLA gap (a proportional bar with the overrun highlighted), the "no central knowledge base" fact, and the one-line solution — followed by the four system views.
+
+UI skills applied (AGENTS.md §6; docs-level visual work): `frontend-design` (palette derived from the product, one memorable element per deck, no templated card grid or all-caps eyebrows), `accessibility` (`lang`, landmarks, skip links, visible `:focus-visible`, 44px targets, reduced-motion, print rules). This sits outside `uis/**` but the same standards were applied to the authored visuals.
+
+Validation performed:
+1. All HTML asset/link references resolve (`base.css`, the four pages, and the `#main`/`#hub` anchors); the storyboard contains 5 slides and every JS-referenced id (`progress`, `counter`, `live`, `prev`, `next`) exists.
+2. Documentation/HTML-only change: `.agents/rules/test-coverage.md` exceptions #1 (documentation) and #2 (CSS/visual presentation) apply; no application tests were run because no functional code changed.
+
+Remaining risks / notes:
+1. Stock and incident sample values come from the 2026-12-05 fixtures; the prompt pack includes live-data fallbacks and says to re-capture a real UUID from `/incidents` before recording.
+2. Q&A answers are intentionally fill-in scaffolds; the presenter supplies personal details.
+3. No protected path was modified; no git commit was performed.
+
 # OWASP Top 10:2025 audit and critical remediation (2026-12-09)
 
 Scope changed:

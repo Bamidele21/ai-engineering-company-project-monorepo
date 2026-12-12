@@ -123,7 +123,10 @@ def create_server(
 
     settings = settings or Settings()
     incidents_client = incidents_client or IncidentsClient.from_settings(settings)
-    inventory_client = inventory_client or InventoryClient.from_settings(settings)
+    inventory_client = inventory_client or InventoryClient.from_settings(
+        settings,
+        auth=getattr(incidents_client, "token_provider", None),
+    )
 
     mcp = FastMCP(
         name=SERVER_NAME,
@@ -237,7 +240,10 @@ def create_app(
 
     auth = auth or build_auth(settings)
     incidents_client = incidents_client or IncidentsClient.from_settings(settings)
-    inventory_client = inventory_client or InventoryClient.from_settings(settings)
+    inventory_client = inventory_client or InventoryClient.from_settings(
+        settings,
+        auth=getattr(incidents_client, "token_provider", None),
+    )
 
     mcp_server, registered_scopes = create_server(
         auth,
